@@ -452,6 +452,8 @@ var focus_reticle_last_pos := Vector2.ZERO
 func _ready() -> void:
 	_setup_gamepad_input()
 	_apply_input_mode(InputMode.KEYBOARD_MOUSE)
+	# The engine toggles fullscreen by itself (ui_toggle_fullscreen, Alt+Enter), so follow the window.
+	get_window().size_changed.connect(_refresh_mouse_mode, CONNECT_DEFERRED)
 	RenderingServer.set_default_clear_color(palette.bg)
 	_setup_camera()
 	_setup_world_environment()
@@ -492,8 +494,6 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("gamepad_back"):
 		_handle_escape()
 		return
-	if Input.is_action_just_pressed("toggle_fullscreen"):
-		_toggle_fullscreen()
 	if _debug_shortcuts_enabled() and Input.is_action_just_pressed("toggle_debug_collisions"):
 		debug_collisions = not debug_collisions
 
@@ -566,6 +566,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if key_event.keycode == KEY_ESCAPE:
 		_handle_escape()
+		return
+	# Alt+Enter is the engine's fullscreen shortcut. Confirming on the press rather than on the
+	# held key keeps the rest of that chord from counting when Alt is let go before Enter.
+	if key_event.keycode == KEY_ENTER:
+		if not key_event.alt_pressed:
+			_handle_enter()
 		return
 	if _debug_shortcuts_enabled() and key_event.keycode == KEY_G and not game_state.game_started:
 		_set_gallery_active(not gallery_active)
@@ -707,7 +713,7 @@ func _gamepad_gum_launch_bounds() -> Rect2:
 
 
 func _accept_just_pressed() -> bool:
-	return Input.is_action_just_pressed("fire") or Input.is_action_just_pressed("gamepad_accept") or Input.is_key_pressed(KEY_ENTER)
+	return Input.is_action_just_pressed("fire") or Input.is_action_just_pressed("gamepad_accept")
 
 
 func _debug_shortcuts_enabled() -> bool:
@@ -1500,11 +1506,11 @@ func _set_title_visible(value: bool) -> void:
 
 
 func _toggle_fullscreen() -> void:
-	var mode := DisplayServer.window_get_mode()
-	if mode in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	var window := get_window()
+	if window.mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]:
+		window.mode = Window.MODE_WINDOWED
 	else:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		window.mode = Window.MODE_FULLSCREEN
 	_refresh_mouse_mode.call_deferred()
 
 
@@ -2040,6 +2046,15 @@ func _start_endless(difficulty: int) -> void:
 	_set_game_over_visible(false)
 	_set_arcade_clear_visible(false)
 	_reset_runtime_state()
+
+
+func _handle_enter() -> void:
+	if gallery_active or title_accept_blocked_by_fullscreen:
+		return
+	if not game_state.game_started:
+		_fade_to(_start_selected_mode)
+	elif game_state.game_over or game_state.arcade_cleared:
+		_fade_to(_return_to_title)
 
 
 func _handle_escape() -> void:

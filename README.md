@@ -50,7 +50,7 @@ when its energy runs out.
 
 ### Common
 
-- Fullscreen: `F11` or the title-screen fullscreen icon
+- Fullscreen: `Alt+Enter` or the title-screen fullscreen icon
 - Debug collision display in development builds: `F2`
 
 ## Game Modes
@@ -71,7 +71,7 @@ milestones awards extra lives.
 
 Required for normal development:
 
-- Godot 4.7
+- Godot 4.8
 
 Run the project from Godot using `scenes/main.tscn`.
 

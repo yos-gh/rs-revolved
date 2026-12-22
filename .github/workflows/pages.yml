@@ -19,8 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GODOT_VERSION: 4.7-stable
-  GODOT_TEMPLATE_VERSION: 4.7.stable
+  GODOT_VERSION: 4.8-stable
+  GODOT_TEMPLATE_VERSION: 4.8.stable
 
 # Every run builds both targets; publishing depends only on the trigger.
 # main -> Pages (Web). v* tag -> GitHub Release (Windows).
