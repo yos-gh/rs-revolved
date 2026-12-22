@@ -4,6 +4,7 @@ extends Node3D
 signal shot_requested(pos: Vector2, angle: float)
 
 const VisualMaterialsUtil := preload("res://scripts/core/visual_materials.gd")
+const ModelBakerUtil := preload("res://scripts/core/model_baker.gd")
 const VisualMotionUtil := preload("res://scripts/core/visual_motion.gd")
 
 const SPEED := 7.5
@@ -36,6 +37,8 @@ var respawn_timer := 0.0
 var invuln_timer := INVULN_TIME
 var visual_model: Node3D
 var exhaust_flame: Node3D
+# All glowing edges of the ship as one mesh, for effects that echo its outline.
+var edges_mesh: ArrayMesh
 
 var _shot_timer := 0.0
 var _palette := {}
@@ -46,22 +49,29 @@ var _flame_phase := 0.0
 func setup(palette: Dictionary) -> void:
 	_palette = palette
 	name = "Player"
-	var model := Node3D.new()
-	model.name = "player-armored-pods"
-	visual_model = model
-	_add_player_center_cannon(model, -0.02)
-	for side in [-1.0, 1.0]:
-		_add_box_part(model, Vector3(side * 0.34, 0.04, 0.07), Vector3(0.25, 0.15, 0.38), _palette.player.darkened(0.14))
-		_add_box_part(model, Vector3(side * 0.34, 0.11, -0.10), Vector3(0.17, 0.07, 0.20), _palette.player.lightened(0.04))
-		_add_edge(model, Vector3(side * 0.23, 0.12, 0.28), Vector3(side * 0.45, 0.12, 0.28), 0.014, _palette.player_core, 0.38, 0.95)
-	exhaust_flame = _add_exhaust_flame(model)
-	add_child(model)
+	visual_model = build_model()
+	exhaust_flame = visual_model.get_node("ExhaustFlame")
+	edges_mesh = ModelBakerUtil.merged_mesh(ModelBakerUtil.mesh_pieces(visual_model).filter(func(piece: Dictionary) -> bool: return piece.mesh is BoxMesh))
+	ModelBakerUtil.bake(visual_model, [exhaust_flame])
+	add_child(visual_model)
 
 	var hit_axis_preview := _line_mesh(Vector2(0.0, -HIT_FRONT), Vector2(0.0, HIT_BACK), HIT_RADIUS * 2.0, Color(1.0, 0.88, 0.36, 0.85))
 	hit_axis_preview.name = "HitAxisPreview"
 	hit_axis_preview.position.y = 0.08
 	add_child(hit_axis_preview)
 	_sync_visual()
+
+
+func build_model() -> Node3D:
+	var model := Node3D.new()
+	model.name = "player-armored-pods"
+	_add_player_center_cannon(model, -0.02)
+	for side in [-1.0, 1.0]:
+		_add_box_part(model, Vector3(side * 0.34, 0.04, 0.07), Vector3(0.25, 0.15, 0.38), _palette.player.darkened(0.14))
+		_add_box_part(model, Vector3(side * 0.34, 0.11, -0.10), Vector3(0.17, 0.07, 0.20), _palette.player.lightened(0.04))
+		_add_edge(model, Vector3(side * 0.23, 0.12, 0.28), Vector3(side * 0.45, 0.12, 0.28), 0.014, _palette.player_core, 0.38, 0.95)
+	_add_exhaust_flame(model)
+	return model
 
 
 func update_aim(camera: Camera3D, mouse: Vector2) -> void:
@@ -220,7 +230,7 @@ func _add_player_center_cannon(root: Node3D, lift: float) -> void:
 	root.add_child(core)
 
 
-func _add_exhaust_flame(root: Node3D) -> Node3D:
+func _add_exhaust_flame(root: Node3D) -> void:
 	# 45-degree square plates like the backfire smoke: small and hot at the nozzle, cooling outward.
 	var flame := Node3D.new()
 	flame.name = "ExhaustFlame"
@@ -237,7 +247,6 @@ func _add_exhaust_flame(root: Node3D) -> Node3D:
 		plate.rotation.y = PI * 0.25
 		plate.material_override = VisualMaterialsUtil.outline(FLAME_HOT_COLOR.lerp(FLAME_COLOR, t), 0.78 - t * 0.38, 1.3 - t * 0.6)
 		flame.add_child(plate)
-	return flame
 
 
 func _add_box_part(root: Node3D, center: Vector3, size: Vector3, color: Color) -> void:

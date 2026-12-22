@@ -7,7 +7,8 @@ signal bullet_break_effect_requested(pos: Vector2, color: Color, drift_direction
 const CollisionUtil := preload("res://scripts/core/collision.gd")
 const PlayerUtil := preload("res://scripts/game/player.gd")
 const VisualMaterialsUtil := preload("res://scripts/core/visual_materials.gd")
-const MultiMeshStreamUtil := preload("res://scripts/core/multimesh_stream.gd")
+const MultiMeshBatchUtil := preload("res://scripts/core/multimesh_batch.gd")
+const ModelBakerUtil := preload("res://scripts/core/model_baker.gd")
 
 const SHOT_SPEED := 24.0
 const BULLET0_SPEED := 1.8
@@ -17,10 +18,7 @@ const BOSS_B1_SPEED := 6.0
 const BOSS_B2_SPEED := 4.5
 const BOSS_B2_HOMING_RATE := PI
 const HOSTILE_BULLET_RADIUS := 0.09
-const BOSS_UNBLOCKABLE_BULLET_RADIUS := 0.16
 const BOSS_B2_RADIUS := 0.075
-const HOSTILE_CAPSULE_BULLET_RADIUS := 0.075
-const HOSTILE_CAPSULE_BULLET_LENGTH := 0.46
 const BULLET1_VISUAL_LENGTH := 0.552
 const BULLET1_VISUAL_HALF_WIDTH := 0.075
 const BULLET1_INNER_LENGTH := 0.48
@@ -55,7 +53,6 @@ const BOSS_B1_INITIAL_SCALE := BOSS_B1_BASE_SCALE * BOSS_B1_CORE_SCALE
 const BOSS_B1_INITIAL_LENGTH := LINE_BULLET_LENGTH * BOSS_B1_INITIAL_SCALE
 const BOSS_B1_VISUAL_HALF_WIDTH := 0.050 * BOSS_B1_CORE_SCALE
 const BOSS_B1_COLLISION_RADIUS := 0.048 * BOSS_B1_CORE_SCALE
-const BOSS_B1_COLLISION_LENGTH := BOSS_B1_INITIAL_LENGTH - BOSS_B1_COLLISION_RADIUS * 2.0
 const BOSS_B1_GROWTH_SCALE := 2.00
 const HOSTILE_DIRECTION_LINE_LENGTH := 0.90
 const HOSTILE_DIRECTION_LINE_WIDTH := 0.012
@@ -73,24 +70,20 @@ const BULLET0_TAIL_DEFAULT_COLOR := Color(0.776, 0.706, 0.706, 0.60)
 const BULLET0_TAIL_MAX_LUMINANCE := 0.72
 const BULLET0_TAIL_MAX_ALPHA := 0.60
 
-const DISPLAY_NAMES := {
-	"player_shot": "Wire Diamond",
-	"bullet0": "Rugby Spindle",
-	"bullet1": "Amber Bolt",
-	"bullet2": "Orange Prism",
-	"bullet3": "Low Rail",
-	"boss_b1": "Piercing Light",
-	"boss_b2": "Homing Wedge",
-	"boss_orb": "Scarlet Orb",
-	"hostile_capsule": "Hostile Capsule",
-}
+const BULLET_VISUAL_HEIGHT := 0.25
+const RAISED_VISUAL_HEIGHT := 0.28
+# Layers of one kind that share a height are drawn in order by nudging their sort depth.
+const LAYER_SORT_STEP := 0.0005
+
 
 var bullets: Array[Dictionary] = []
 
 var _palette := {}
 var _bullet0_tail_color := BULLET0_TAIL_DEFAULT_COLOR
 var _batch_root: Node3D
-var _batch_instances := {}
+var _kind_batches := {}
+var _kind_heights := {}
+var _tail_material: ShaderMaterial
 var _batch_dirty := false
 
 
@@ -100,6 +93,7 @@ func setup(palette: Dictionary) -> void:
 	_setup_visual_batches()
 
 
+# One bullet of each kind is modelled out of small meshes; the batches draw those models merged.
 func _setup_visual_batches() -> void:
 	if _batch_root != null:
 		return
@@ -107,175 +101,72 @@ func _setup_visual_batches() -> void:
 	_batch_root.name = "BatchedBulletVisuals"
 	add_child(_batch_root)
 
-	var bullet0_outer := PackedVector3Array([
-		Vector3(0.0, 0.0, -0.30), Vector3(-0.10, 0.0, -0.20),
-		Vector3(-0.14, 0.0, 0.0), Vector3(-0.10, 0.0, 0.20),
-		Vector3(0.0, 0.0, 0.30), Vector3(0.10, 0.0, 0.20),
-		Vector3(0.14, 0.0, 0.0), Vector3(0.10, 0.0, -0.20),
-	])
-	var bullet0_inner := PackedVector3Array([
-		Vector3(0.0, 0.018, -0.245), Vector3(-0.078, 0.018, -0.16),
-		Vector3(-0.108, 0.018, 0.0), Vector3(-0.078, 0.018, 0.16),
-		Vector3(0.0, 0.018, 0.245), Vector3(0.078, 0.018, 0.16),
-		Vector3(0.108, 0.018, 0.0), Vector3(0.078, 0.018, -0.16),
-	])
-	_create_batch("bullet0_outer", _polygon_mesh(bullet0_outer), VisualMaterialsUtil.flat_face(BULLET0_OUTER_COLOR, 0.94, 0.14))
-	_create_batch("bullet0_inner", _polygon_mesh(bullet0_inner), VisualMaterialsUtil.flat_face(BULLET0_INNER_COLOR, 0.88, 0.58))
-	_create_batch("bullet0_tail", _box_mesh(Vector3(HOSTILE_DIRECTION_LINE_WIDTH * 2.0, HOSTILE_DIRECTION_LINE_WIDTH * 2.0, HOSTILE_DIRECTION_LINE_LENGTH)), VisualMaterialsUtil.transparent_outline(_bullet0_tail_color, _bullet0_tail_color.a, 0.35))
-
-	var bullet1_outer := PackedVector3Array([
-		Vector3(-BULLET1_VISUAL_HALF_WIDTH, 0.0, -BULLET1_VISUAL_LENGTH * 0.5), Vector3(-BULLET1_VISUAL_HALF_WIDTH, 0.0, BULLET1_VISUAL_LENGTH * 0.5),
-		Vector3(BULLET1_VISUAL_HALF_WIDTH, 0.0, BULLET1_VISUAL_LENGTH * 0.5), Vector3(BULLET1_VISUAL_HALF_WIDTH, 0.0, -BULLET1_VISUAL_LENGTH * 0.5),
-	])
-	var bullet1_inner := PackedVector3Array([
-		Vector3(-0.042, 0.063, -BULLET1_INNER_LENGTH * 0.5), Vector3(-0.042, 0.063, BULLET1_INNER_LENGTH * 0.5),
-		Vector3(0.042, 0.063, BULLET1_INNER_LENGTH * 0.5), Vector3(0.042, 0.063, -BULLET1_INNER_LENGTH * 0.5),
-	])
-	_create_batch("bullet1_outer", _polygon_mesh(bullet1_outer), VisualMaterialsUtil.flat_face(Color(0.72, 0.44, 0.02), 0.94, 0.12))
-	_create_batch("bullet1_inner", _polygon_mesh(bullet1_inner), VisualMaterialsUtil.flat_face(Color(1.0, 0.84, 0.18), 0.92, 0.62))
-
-	var bullet2_outer := PackedVector3Array([
-		Vector3(-BULLET2_VISUAL_HALF_WIDTH, 0.0, -BULLET2_VISUAL_LENGTH * 0.5), Vector3(-BULLET2_VISUAL_HALF_WIDTH, 0.0, BULLET2_VISUAL_LENGTH * 0.5),
-		Vector3(BULLET2_VISUAL_HALF_WIDTH, 0.0, BULLET2_VISUAL_LENGTH * 0.5), Vector3(BULLET2_VISUAL_HALF_WIDTH, 0.0, -BULLET2_VISUAL_LENGTH * 0.5),
-	])
-	var bullet2_inner := PackedVector3Array([
-		Vector3(-0.034, 0.056, -0.19), Vector3(-0.034, 0.056, 0.19),
-		Vector3(0.034, 0.056, 0.19), Vector3(0.034, 0.056, -0.19),
-	])
-	_create_batch("bullet2_outer", _polygon_mesh(bullet2_outer), VisualMaterialsUtil.flat_face(Color(0.70, 0.36, 0.02), 0.94, 0.10))
-	_create_batch("bullet2_inner", _polygon_mesh(bullet2_inner), VisualMaterialsUtil.flat_face(Color(1.0, 0.66, 0.12), 0.92, 0.55))
-
-	_create_batch("bullet3_outer", _box_mesh(Vector3(BULLET3_VISUAL_HALF_WIDTH * 2.0, BULLET3_VISUAL_HALF_WIDTH * 2.0, 1.0)), VisualMaterialsUtil.flat_face(BULLET0_OUTER_COLOR, 0.92, 0.24))
-	var bullet3_inner_material := VisualMaterialsUtil.flat_face(BULLET0_INNER_COLOR, 0.88, 0.58)
-	bullet3_inner_material.render_priority = 1
-	_create_batch("bullet3_inner", _box_mesh(Vector3(0.052, 0.052, 1.0)), bullet3_inner_material)
-
-	# Player shots fire every frame, so they share two batched meshes instead of 13 MeshInstances each.
-	var shot_color: Color = _palette.get("shot", Color(0.80, 0.95, 1.0))
-	var shot_roll := Transform3D(Basis.from_euler(Vector3(0.0, 0.0, PLAYER_SHOT_ROLL)), Vector3.ZERO)
-	var shot_points := _player_shot_points()
-	var face_parts := [[shot_points, PackedInt32Array(PLAYER_SHOT_FACE_INDICES), shot_roll]]
-	_create_batch("player_shot_face", _merged_mesh(face_parts), VisualMaterialsUtil.flat_face(shot_color.lightened(0.08), 0.24, 1.12))
-	var edge_parts := []
-	for edge in PLAYER_SHOT_EDGES:
-		var a := shot_points[edge[0]]
-		var b := shot_points[edge[1]]
-		var edge_arrays := _box_mesh(Vector3(PLAYER_SHOT_EDGE_WIDTH, PLAYER_SHOT_EDGE_WIDTH, (b - a).length())).get_mesh_arrays()
-		var edge_transform := Transform3D(Basis(Quaternion(Vector3.FORWARD, (b - a).normalized())), (a + b) * 0.5)
-		edge_parts.append([edge_arrays[Mesh.ARRAY_VERTEX], edge_arrays[Mesh.ARRAY_INDEX], shot_roll * edge_transform])
-	_create_batch("player_shot_edges", _merged_mesh(edge_parts), VisualMaterialsUtil.transparent_outline(shot_color.lightened(0.10), 0.72, 0.72))
+	_add_bullet0_batch()
+	_add_kind_batch("bullet1", _level_priorities(_bullet1_low_prism()), BULLET_VISUAL_HEIGHT)
+	_add_kind_batch("bullet2", _level_priorities(_bullet2_low_prism()), BULLET_VISUAL_HEIGHT)
+	_add_kind_batch("bullet3", _bullet3_low_rail(1.0), BULLET_VISUAL_HEIGHT)
+	_add_kind_batch("boss_b1", _boss_b1_additive_rect(BOSS_B1_INITIAL_LENGTH), RAISED_VISUAL_HEIGHT)
+	_add_kind_batch("boss_b2", _boss_b2_low_wedge(), RAISED_VISUAL_HEIGHT)
+	_add_kind_batch("player_shot", _player_shot_wireframe(_palette.get("shot", Color(0.80, 0.95, 1.0))), RAISED_VISUAL_HEIGHT, false)
 
 
-func _create_batch(key: String, mesh: Mesh, material: Material) -> void:
-	var multimesh := MultiMesh.new()
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = mesh
-	multimesh.instance_count = 0
-	var instance := MultiMeshInstance3D.new()
-	instance.name = "%s-batch" % key
-	instance.multimesh = multimesh
-	instance.material_override = material
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_batch_root.add_child(instance)
-	_batch_instances[key] = MultiMeshStreamUtil.new(instance)
+# The spindle spins under a tail that does not, so its layers turn in the vertex shader.
+func _add_bullet0_batch() -> void:
+	var model := Node3D.new()
+	model.add_child(_level_priorities(_bullet0_rugby_spindle()))
+	var tail := MeshInstance3D.new()
+	var tail_mesh := BoxMesh.new()
+	tail_mesh.size = Vector3(HOSTILE_DIRECTION_LINE_WIDTH * 2.0, HOSTILE_DIRECTION_LINE_WIDTH * 2.0, HOSTILE_DIRECTION_LINE_LENGTH)
+	tail.mesh = tail_mesh
+	tail.position = Vector3(0.0, 0.040, -HOSTILE_DIRECTION_LINE_LENGTH * 0.5)
+	_tail_material = VisualMaterialsUtil.transparent_outline(_bullet0_tail_color, _bullet0_tail_color.a, 0.35)
+	tail.material_override = _tail_material
+	model.add_child(tail)
+	for face in model.get_child(0).get_children():
+		((face as MeshInstance3D).material_override as ShaderMaterial).shader = VisualMaterialsUtil.FLAT_SPINNING_SHADER
+	_add_kind_batch("bullet0", model, BULLET_VISUAL_HEIGHT, true, true)
 
 
-func _polygon_mesh(perimeter: PackedVector3Array) -> ArrayMesh:
-	var points := PackedVector3Array([Vector3(0.0, perimeter[0].y, 0.0)])
-	points.append_array(perimeter)
-	var indices := PackedInt32Array()
-	for index in perimeter.size():
-		indices.append_array(PackedInt32Array([0, index + 1, (index + 1) % perimeter.size() + 1]))
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = points
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
+func _add_kind_batch(key: String, model: Node3D, height: float, by_height := true, spinning := false) -> void:
+	var batch := MultiMeshBatchUtil.new()
+	for layer in ModelBakerUtil.material_layers(model, by_height):
+		var order := batch.layers.size()
+		var instance := batch.add_layer("%s-%d" % [key, order], layer.mesh, layer.material, spinning)
+		instance.sorting_offset = LAYER_SORT_STEP * order
+		_batch_root.add_child(instance)
+	_kind_batches[key] = batch
+	_kind_heights[key] = height
+	model.free()
 
 
-func _merged_mesh(parts: Array) -> ArrayMesh:
-	var vertices := PackedVector3Array()
-	var indices := PackedInt32Array()
-	for part in parts:
-		var offset := vertices.size()
-		var part_transform: Transform3D = part[2]
-		for vertex in (part[0] as PackedVector3Array):
-			vertices.append(part_transform * vertex)
-		for index in (part[1] as PackedInt32Array):
-			indices.append(offset + index)
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
-
-
-func _box_mesh(size: Vector3) -> BoxMesh:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	return mesh
-
-
-func _is_batched_visual(display_key: String) -> bool:
-	return display_key in ["bullet0", "bullet1", "bullet2", "bullet3"]
+# The gallery's bullet models lift their inner face with a render priority; in play, height alone
+# decides so bullets stay in order with everything else.
+func _level_priorities(model: Node3D) -> Node3D:
+	for face in model.get_children():
+		(face as MeshInstance3D).material_override.render_priority = 0
+	return model
 
 
 func _refresh_visual_batches() -> void:
-	for key in _batch_instances:
-		(_batch_instances[key] as MultiMeshStreamUtil).begin()
-	var bullet0_outer := _batch_instances["bullet0_outer"] as MultiMeshStreamUtil
-	var bullet0_inner := _batch_instances["bullet0_inner"] as MultiMeshStreamUtil
-	var bullet0_tail := _batch_instances["bullet0_tail"] as MultiMeshStreamUtil
-	var bullet1_outer := _batch_instances["bullet1_outer"] as MultiMeshStreamUtil
-	var bullet1_inner := _batch_instances["bullet1_inner"] as MultiMeshStreamUtil
-	var bullet2_outer := _batch_instances["bullet2_outer"] as MultiMeshStreamUtil
-	var bullet2_inner := _batch_instances["bullet2_inner"] as MultiMeshStreamUtil
-	var bullet3_outer := _batch_instances["bullet3_outer"] as MultiMeshStreamUtil
-	var bullet3_inner := _batch_instances["bullet3_inner"] as MultiMeshStreamUtil
-	var player_shot_face := _batch_instances["player_shot_face"] as MultiMeshStreamUtil
-	var player_shot_edges := _batch_instances["player_shot_edges"] as MultiMeshStreamUtil
-
+	for batch: MultiMeshBatchUtil in _kind_batches.values():
+		batch.begin()
 	for bullet in bullets:
-		if not bullet.get("batched_visual", false) or bullet.life <= 0.0:
+		if bullet.life <= 0.0:
 			continue
-		var display_key: String = bullet.visual_key
-		var root_rotation := _visual_rotation_for_bullet(bullet.angle, "")
-		var root_basis := Basis(Vector3.UP, root_rotation)
-		if display_key == "player_shot":
-			var shot_transform := Transform3D(root_basis, _to_world(bullet.pos, 0.28))
-			player_shot_face.add(shot_transform)
-			player_shot_edges.add(shot_transform)
-			continue
-		var root_origin := _to_world(bullet.pos, 0.25)
-		if display_key == "bullet0":
-			var spin_basis := Basis(Vector3.UP, root_rotation + float(bullet.age) * BULLET0_SPIN_SPEED).scaled(Vector3.ONE * BULLET0_VISUAL_SCALE)
-			var spin_transform := Transform3D(spin_basis, root_origin)
-			bullet0_outer.add(spin_transform)
-			bullet0_inner.add(spin_transform)
-			var tail_origin := root_origin + root_basis * Vector3(0.0, 0.040, -HOSTILE_DIRECTION_LINE_LENGTH * 0.5)
-			bullet0_tail.add(Transform3D(root_basis, tail_origin))
-		elif display_key == "bullet1":
-			var transform := Transform3D(root_basis, root_origin)
-			bullet1_outer.add(transform)
-			bullet1_inner.add(transform)
-		elif display_key == "bullet2":
-			var transform := Transform3D(root_basis, root_origin)
-			bullet2_outer.add(transform)
-			bullet2_inner.add(transform)
-		elif display_key == "bullet3":
-			var visual_length: float = bullet.get("visual_length", ZAKO_LINE_BULLET_LENGTH)
-			var outer_basis := _basis_with_local_scale(root_basis, Vector3(1.0, 1.0, visual_length))
-			bullet3_outer.add(Transform3D(outer_basis, root_origin))
-			var inner_basis := _basis_with_local_scale(root_basis, Vector3(1.0, 1.0, visual_length * 0.90))
-			var inner_origin := root_origin + root_basis * Vector3(0.0, 0.052, 0.0)
-			bullet3_inner.add(Transform3D(inner_basis, inner_origin))
-
-	for key in _batch_instances:
-		(_batch_instances[key] as MultiMeshStreamUtil).commit()
+		var batch: MultiMeshBatchUtil = bullet.batch
+		var height: float = _kind_heights[bullet.visual_key]
+		match bullet.visual_key:
+			"bullet0":
+				batch.lead.add_planar(bullet.pos, height, bullet.facing, 1.0, 1.0, bullet.age * BULLET0_SPIN_SPEED)
+			"bullet3":
+				batch.lead.add_planar(bullet.pos, height, bullet.facing, 1.0, bullet.visual_length)
+			"boss_b1":
+				var growth: float = bullet.growth
+				batch.lead.add_planar(bullet.pos, height, bullet.facing, growth, growth)
+			_:
+				batch.lead.add_planar(bullet.pos, height, bullet.facing)
+	for batch: MultiMeshBatchUtil in _kind_batches.values():
+		batch.commit()
 	_batch_dirty = false
 
 
@@ -285,15 +176,14 @@ func set_bullet0_tail_color(color: Color) -> void:
 	var scale := minf(1.0, BULLET0_TAIL_MAX_LUMINANCE / maxf(luminance, 0.001))
 	color = Color(color.r * scale, color.g * scale, color.b * scale, minf(color.a, BULLET0_TAIL_MAX_ALPHA))
 	_bullet0_tail_color = color
-	var instance := (_batch_instances["bullet0_tail"] as MultiMeshStreamUtil).instance
-	(instance.material_override as ShaderMaterial).set_shader_parameter("line_color", color)
+	_tail_material.set_shader_parameter("line_color", color)
 
 
 func spawn_player_shot(pos: Vector2, angle: float) -> void:
 	bullets.append({
-		"node": null,
 		"visual_key": "player_shot",
-		"batched_visual": true,
+		"batch": _kind_batches["player_shot"],
+		"facing": _facing_for_angle(angle),
 		"pos": pos,
 		"vel": Vector2.from_angle(angle) * SHOT_SPEED,
 		"angle": angle,
@@ -307,126 +197,64 @@ func spawn_player_shot(pos: Vector2, angle: float) -> void:
 	_batch_dirty = true
 
 
+# `shape` and `speed` pick the kind: circles are bullet0, capsules bullet1 or bullet2 by speed,
+# lines bullet3 (or the boss's piercing boss_b1 when the gum cannot block them).
 func spawn_hostile_bullet(pos: Vector2, angle: float, speed := BULLET0_SPEED, gum_blockable := true, shape := "circle", life := DEFAULT_HOSTILE_BULLET_LIFETIME, length_override := 0.0) -> void:
-	var node: Node3D = null
-	var is_boss_b2 := shape == "boss_b2"
-	if is_boss_b2:
-		gum_blockable = true
-	var body := MeshInstance3D.new()
-	var spin_node: Node3D = null
-	var growth_visual: Node3D = null
-	var bullet_visual_length := _length_for_shape(shape, length_override)
-	var bullet_length := bullet_visual_length
-	var bullet_visual_half_width := 0.0
-	var is_bullet1 := shape == "capsule" and gum_blockable and is_equal_approx(speed, BULLET1_SPEED)
-	var is_bullet2 := shape == "capsule" and gum_blockable and is_equal_approx(speed, BULLET2_SPEED)
-	var is_bullet3 := shape == "line" and gum_blockable
-	var is_boss_b1 := shape == "line" and not gum_blockable
-	var display_key := _display_key_for_bullet(is_bullet1, is_bullet2, is_bullet3, is_boss_b1, is_boss_b2, shape, gum_blockable)
-	var batched_visual := _is_batched_visual(display_key)
-	if not batched_visual:
-		node = Node3D.new()
-		node.name = "%s-%s" % [display_key, (DISPLAY_NAMES[display_key] as String).to_pascal_case()]
-		node.set_meta("display_name", DISPLAY_NAMES[display_key])
-	var bullet_radius := BOSS_B2_RADIUS if is_boss_b2 else (HOSTILE_CAPSULE_BULLET_RADIUS if shape == "capsule" or shape == "line" else (HOSTILE_BULLET_RADIUS if gum_blockable else BOSS_UNBLOCKABLE_BULLET_RADIUS))
-	if is_bullet1:
-		bullet_visual_length = BULLET1_VISUAL_LENGTH
-		bullet_visual_half_width = BULLET1_VISUAL_HALF_WIDTH
-		bullet_length = BULLET1_COLLISION_LENGTH
-		bullet_radius = BULLET1_COLLISION_RADIUS
-		if not batched_visual:
-			node.add_child(_bullet1_low_prism())
-	elif is_bullet2:
-		bullet_visual_length = BULLET2_VISUAL_LENGTH
-		bullet_visual_half_width = BULLET2_VISUAL_HALF_WIDTH
-		bullet_length = BULLET2_COLLISION_LENGTH
-		bullet_radius = BULLET2_COLLISION_RADIUS
-		if not batched_visual:
-			node.add_child(_bullet2_low_prism())
-	elif is_bullet3:
-		bullet_visual_half_width = BULLET3_VISUAL_HALF_WIDTH
-		bullet_radius = BULLET3_COLLISION_RADIUS
-		bullet_length = maxf(0.01, bullet_visual_length - bullet_radius * 2.0)
-		if not batched_visual:
-			node.add_child(_bullet3_low_rail(bullet_visual_length))
-	elif is_boss_b2:
-		node.add_child(_boss_b2_low_wedge())
-	elif is_boss_b1:
-		bullet_visual_length *= BOSS_B1_INITIAL_SCALE
-		bullet_visual_half_width = BOSS_B1_VISUAL_HALF_WIDTH
-		bullet_radius = BOSS_B1_COLLISION_RADIUS
-		bullet_length = maxf(0.01, bullet_visual_length - bullet_radius * 2.0)
-		growth_visual = _boss_b1_additive_rect(bullet_visual_length)
-		node.add_child(growth_visual)
-	elif shape == "capsule" or shape == "line":
-		var mesh := CylinderMesh.new()
-		mesh.top_radius = HOSTILE_CAPSULE_BULLET_RADIUS
-		mesh.bottom_radius = HOSTILE_CAPSULE_BULLET_RADIUS
-		mesh.height = bullet_length
-		mesh.radial_segments = 8
-		body.mesh = mesh
-		body.rotation_degrees.x = 90.0
-		if shape == "line":
-			body.material_override = _material(Color(0.56, 0.82, 1.0), Color(0.24, 0.58, 1.0), 1.45)
-			node.add_child(_endcap_mesh(Vector2(0.0, -bullet_length * 0.5), HOSTILE_CAPSULE_BULLET_RADIUS * 0.85, Color(0.78, 0.92, 1.0)))
-			node.add_child(_endcap_mesh(Vector2(0.0, bullet_length * 0.5), HOSTILE_CAPSULE_BULLET_RADIUS * 0.85, Color(0.78, 0.92, 1.0)))
-	else:
-		if gum_blockable:
-			if not batched_visual:
-				spin_node = _bullet0_rugby_spindle()
-				node.add_child(spin_node)
-		else:
-			var mesh := SphereMesh.new()
-			mesh.radius = BOSS_UNBLOCKABLE_BULLET_RADIUS
-			mesh.height = mesh.radius * 2.0
-			body.mesh = mesh
-			var core_color: Color = (_palette.boss_unblockable as Color).lightened(0.30)
-			node.add_child(_endcap_mesh(Vector2.ZERO, mesh.radius * 0.45, core_color))
-	if body.mesh != null:
-		if gum_blockable and shape != "circle":
-			body.material_override = _material(Color(1.0, 0.50, 0.22), Color(1.0, 0.16, 0.05), 1.3)
-		elif shape == "line":
-			body.material_override = _material(Color(0.48, 0.72, 1.0), Color(0.18, 0.48, 1.0), 1.55)
-		else:
-			body.material_override = _material(_palette.boss_unblockable, _palette.boss_unblockable, 1.8)
-		node.add_child(body)
-	else:
-		body.free()
-	if shape == "circle" and not batched_visual:
-		var line_color: Color = _bullet0_tail_color if gum_blockable else _palette.boss_unblockable.lightened(0.25)
-		node.add_child(_direction_line_mesh(HOSTILE_DIRECTION_LINE_LENGTH, HOSTILE_DIRECTION_LINE_WIDTH, line_color))
-	if node != null:
-		node.position = _to_world(pos, 0.25)
-		node.rotation.y = _visual_rotation_for_bullet(angle, "boss_b2" if is_boss_b2 else "")
-		add_child(node)
+	var kind := _kind_for_spawn(speed, gum_blockable, shape)
+	var is_boss_b2 := kind == "boss_b2"
+	var radius := HOSTILE_BULLET_RADIUS
+	var length := 0.0
+	var visual_length := 0.0
+	var visual_half_width := 0.0
+	match kind:
+		"bullet1":
+			visual_length = BULLET1_VISUAL_LENGTH
+			visual_half_width = BULLET1_VISUAL_HALF_WIDTH
+			length = BULLET1_COLLISION_LENGTH
+			radius = BULLET1_COLLISION_RADIUS
+		"bullet2":
+			visual_length = BULLET2_VISUAL_LENGTH
+			visual_half_width = BULLET2_VISUAL_HALF_WIDTH
+			length = BULLET2_COLLISION_LENGTH
+			radius = BULLET2_COLLISION_RADIUS
+		"bullet3":
+			visual_length = length_override if length_override > 0.0 else LINE_BULLET_LENGTH
+			visual_half_width = BULLET3_VISUAL_HALF_WIDTH
+			radius = BULLET3_COLLISION_RADIUS
+			length = maxf(0.01, visual_length - radius * 2.0)
+		"boss_b1":
+			visual_length = BOSS_B1_INITIAL_LENGTH
+			visual_half_width = BOSS_B1_VISUAL_HALF_WIDTH
+			radius = BOSS_B1_COLLISION_RADIUS
+			length = maxf(0.01, visual_length - radius * 2.0)
+		"boss_b2":
+			radius = BOSS_B2_RADIUS
 	bullets.append({
-		"node": node,
-		"visual_key": display_key,
-		"batched_visual": batched_visual,
+		"visual_key": kind,
+		"batch": _kind_batches[kind],
+		"facing": -_facing_for_angle(angle) if is_boss_b2 else _facing_for_angle(angle),
 		"pos": pos,
 		"vel": Vector2.from_angle(angle) * speed,
 		"angle": angle,
-		"shape": "capsule" if shape == "line" else ("circle" if is_boss_b2 else shape),
-		"behavior": "boss_b2" if is_boss_b2 else ("boss_b1" if is_boss_b1 else ""),
-		"radius": bullet_radius,
-		"length": bullet_length,
-		"visual_length": bullet_visual_length,
-		"visual_half_width": bullet_visual_half_width,
-		"base_radius": bullet_radius,
-		"base_length": bullet_length,
-		"base_visual_length": bullet_visual_length,
+		"shape": "circle" if kind == "bullet0" or is_boss_b2 else "capsule",
+		"behavior": kind if kind in ["boss_b1", "boss_b2"] else "",
+		"radius": radius,
+		"length": length,
+		"visual_length": visual_length,
+		"visual_half_width": visual_half_width,
+		"base_radius": radius,
+		"base_length": length,
+		"base_visual_length": visual_length,
+		"growth": 1.0,
 		"max_life": life,
 		"age": 0.0,
 		"life": life,
 		"hostile": true,
-		"gum_blockable": gum_blockable,
+		"gum_blockable": gum_blockable or is_boss_b2,
 		"shot_blockable": is_boss_b2,
-		"spin_node": spin_node,
-		"growth_visual": growth_visual,
-		"break_color": _break_color_for_display_key(display_key),
+		"break_color": _break_color_for_kind(kind),
 	})
-	if batched_visual:
-		_batch_dirty = true
+	_batch_dirty = true
 
 
 func flush_visual_batches() -> void:
@@ -434,90 +262,76 @@ func flush_visual_batches() -> void:
 		_refresh_visual_batches()
 
 
-func _display_key_for_bullet(is_bullet1: bool, is_bullet2: bool, is_bullet3: bool, is_boss_b1: bool, is_boss_b2: bool, shape: String, gum_blockable: bool) -> String:
-	if is_bullet1:
-		return "bullet1"
-	if is_bullet2:
-		return "bullet2"
-	if is_bullet3:
-		return "bullet3"
-	if is_boss_b1:
-		return "boss_b1"
-	if is_boss_b2:
-		return "boss_b2"
-	if shape == "circle":
-		return "bullet0" if gum_blockable else "boss_orb"
-	return "hostile_capsule"
+func _kind_for_spawn(speed: float, gum_blockable: bool, shape: String) -> String:
+	match shape:
+		"boss_b2":
+			return "boss_b2"
+		"line":
+			return "bullet3" if gum_blockable else "boss_b1"
+		"capsule":
+			return "bullet1" if is_equal_approx(speed, BULLET1_SPEED) else "bullet2"
+	return "bullet0"
 
 
 func update_bullets(delta: float, field_w: float, field_h: float, despawn_margin: float, player_can_be_hit: bool, player_axis: Array[Vector2], enemies: Array[Dictionary]) -> bool:
 	var live: Array[Dictionary] = []
 	var player_hit := false
 	var player_pos := (player_axis[0] + player_axis[1]) * 0.5
-	var player_reach := player_axis[0].distance_to(player_axis[1]) * 0.5 + PlayerUtil.HIT_RADIUS
-	for bullet in bullets:
-		bullet["expired_by_lifetime"] = false
-		if bullet.get("behavior", "") == "boss_b2":
-			var desired_angle := (player_pos - (bullet.pos as Vector2)).angle()
-			bullet.angle = _turn_toward_angle(bullet.angle, desired_angle, BOSS_B2_HOMING_RATE * delta)
-			bullet.vel = Vector2.from_angle(bullet.angle) * BOSS_B2_SPEED
-		bullet.age = bullet.get("age", 0.0) + delta
-		_update_boss_b1_growth(bullet)
-		bullet.pos += bullet.vel * delta
-		var life_before: float = bullet.life
-		bullet.life -= delta
-		bullet["expired_by_lifetime"] = life_before > 0.0 and bullet.life <= 0.0
-		var node := bullet.node as Node3D
-		if node != null:
-			node.position = _to_world(bullet.pos, 0.28)
-			if bullet.hostile or bullet.shape == "capsule":
-				node.rotation.y = _visual_rotation_for_bullet(bullet.angle, bullet.get("behavior", ""))
-		elif bullet.get("batched_visual", false):
-			_batch_dirty = true
-		var spin_node: Node3D = bullet.get("spin_node")
-		if spin_node != null:
-			spin_node.rotation.y += delta * BULLET0_SPIN_SPEED
-
-	_resolve_player_shot_hits_on_destructible_bullets()
-	var enemy_grid := _build_enemy_grid(enemies)
+	var player_reach := player_axis[0].distance_to(player_axis[1]) * 0.5 + PlayerUtil.HIT_RADIUS + 0.001
+	var limit := Vector2(field_w * 0.5 + despawn_margin, field_h * 0.5 + despawn_margin)
+	var destructible: Array[Dictionary] = []
+	var has_shots := false
+	_batch_dirty = _batch_dirty or not bullets.is_empty()
 	for bullet in bullets:
 		if bullet.hostile:
-			if player_can_be_hit and _may_reach_player(bullet, player_pos, player_reach) and _hits_player(bullet, player_axis):
-				bullet.life = 0.0
-				player_hit = true
+			bullet.age = bullet.get("age", 0.0) + delta
+			var behavior: String = bullet.get("behavior", "")
+			if behavior == "boss_b2":
+				_steer_boss_b2(bullet, player_pos, delta)
+				destructible.append(bullet)
+			elif behavior == "boss_b1":
+				_update_boss_b1_growth(bullet)
 		else:
-			bullet.erase("hit_effect_pos")
-			if _hit_enemies_by_bullet(bullet, enemies, 1, enemy_grid):
-				bullet.life = 0.0
-				hit_effect_requested.emit(
-					bullet.get("hit_effect_pos", bullet.pos),
-					_palette.shot,
-					(bullet.vel as Vector2).normalized()
-				)
+			has_shots = true
+		bullet.pos += bullet.vel * delta
+		var life_before: float = bullet.life
+		bullet.life = life_before - delta
+		if life_before > 0.0 and life_before - delta <= 0.0:
+			bullet["expired_by_lifetime"] = true
+	if has_shots and not destructible.is_empty():
+		_resolve_player_shot_hits_on_destructible_bullets(destructible)
+	var enemy_grid := _build_enemy_grid(enemies) if has_shots else {}
+	var every_enemy := range(enemies.size())
+	for bullet in bullets:
+		var pos: Vector2 = bullet.pos
+		if bullet.hostile:
+			if player_can_be_hit:
+				# Cheap bounding-circle reject so the exact test only runs near the player.
+				var reach: float = player_reach + bullet.radius + bullet.length * 0.5
+				if pos.distance_squared_to(player_pos) <= reach * reach and _hits_player(bullet, player_axis):
+					bullet.life = 0.0
+					player_hit = true
+		elif _hit_enemies_by_shot(bullet, enemies, every_enemy, enemy_grid):
+			bullet.life = 0.0
+			hit_effect_requested.emit(bullet.hit_effect_pos, _palette.shot, (bullet.vel as Vector2).normalized())
 
-		if bullet.life > 0.0 and _is_in_field_margin(bullet.pos, field_w, field_h, despawn_margin):
+		if bullet.life > 0.0 and pos.x >= -limit.x and pos.x <= limit.x and pos.y >= -limit.y and pos.y <= limit.y:
 			live.append(bullet)
-		else:
-			if bullet.get("visual_key", "") == "bullet3" and bullet.get("expired_by_lifetime", false):
-				var drift_direction := -(bullet.vel as Vector2).normalized()
-				bullet_break_effect_requested.emit(bullet.pos, bullet.get("break_color", BULLET0_INNER_COLOR), drift_direction)
-			var node := bullet.node as Node3D
-			if node != null:
-				node.queue_free()
-			if bullet.get("batched_visual", false):
-				_batch_dirty = true
+		elif bullet.get("expired_by_lifetime", false) and bullet.get("visual_key", "") == "bullet3":
+			bullet_break_effect_requested.emit(pos, bullet.break_color, -(bullet.vel as Vector2).normalized())
 	# The batches are rebuilt once per frame in flush_visual_batches(), after enemies have fired.
 	bullets = live
 	return player_hit
 
 
-func _resolve_player_shot_hits_on_destructible_bullets() -> void:
-	var targets: Array[Dictionary] = []
-	for target in bullets:
-		if target.hostile and target.get("shot_blockable", false):
-			targets.append(target)
-	if targets.is_empty():
-		return
+func _steer_boss_b2(bullet: Dictionary, player_pos: Vector2, delta: float) -> void:
+	var desired_angle := (player_pos - (bullet.pos as Vector2)).angle()
+	bullet.angle = _turn_toward_angle(bullet.angle, desired_angle, BOSS_B2_HOMING_RATE * delta)
+	bullet.vel = Vector2.from_angle(bullet.angle) * BOSS_B2_SPEED
+	bullet.facing = -_facing_for_angle(bullet.angle)
+
+
+func _resolve_player_shot_hits_on_destructible_bullets(targets: Array[Dictionary]) -> void:
 	for shot in bullets:
 		if shot.hostile or shot.life <= 0.0:
 			continue
@@ -537,8 +351,8 @@ func _resolve_player_shot_hits_on_destructible_bullets() -> void:
 				break
 
 
-func _break_color_for_display_key(display_key: String) -> Color:
-	match display_key:
+func _break_color_for_kind(kind: String) -> Color:
+	match kind:
 		"bullet1":
 			return Color(1.0, 0.78, 0.18)
 		"bullet2":
@@ -552,26 +366,12 @@ func _break_color_for_display_key(display_key: String) -> Color:
 
 
 func clear() -> void:
-	for bullet in bullets:
-		var node := bullet.node as Node3D
-		if node != null and is_instance_valid(node):
-			node.queue_free()
 	bullets.clear()
-	_batch_dirty = true
 	_refresh_visual_batches()
 
 
 func clear_hostile() -> void:
-	var player_shots: Array[Dictionary] = []
-	for bullet in bullets:
-		if not bullet.hostile:
-			player_shots.append(bullet)
-		else:
-			var node := bullet.node as Node3D
-			if node != null and is_instance_valid(node):
-				node.queue_free()
-	bullets = player_shots
-	_batch_dirty = true
+	bullets = bullets.filter(func(bullet: Dictionary) -> bool: return not bullet.hostile)
 	_refresh_visual_batches()
 
 
@@ -597,17 +397,12 @@ func shape_for(bullet: Dictionary) -> Dictionary:
 
 
 func _update_boss_b1_growth(bullet: Dictionary) -> void:
-	if bullet.get("behavior", "") != "boss_b1":
-		return
-	var max_life: float = bullet.get("max_life", 0.0)
-	var growth_t := clampf(float(bullet.get("age", 0.0)) / maxf(0.001, max_life), 0.0, 1.0)
-	var scale := lerpf(1.0, BOSS_B1_GROWTH_SCALE, growth_t)
-	bullet.radius = float(bullet.get("base_radius", bullet.radius)) * scale
-	bullet.length = float(bullet.get("base_length", bullet.length)) * scale
-	bullet.visual_length = float(bullet.get("base_visual_length", bullet.get("visual_length", 0.0))) * scale
-	var visual := bullet.get("growth_visual") as Node3D
-	if visual != null:
-		visual.scale = Vector3(scale, scale, scale)
+	var growth_t := clampf(bullet.age / maxf(0.001, bullet.max_life), 0.0, 1.0)
+	var growth := lerpf(1.0, BOSS_B1_GROWTH_SCALE, growth_t)
+	bullet.growth = growth
+	bullet.radius = bullet.base_radius * growth
+	bullet.length = bullet.base_length * growth
+	bullet.visual_length = bullet.base_visual_length * growth
 
 
 func show_debug_shapes(debug_root: Node, hostile_color: Color, player_color: Color) -> void:
@@ -668,46 +463,34 @@ func _enemy_grid_candidates(grid: Dictionary, center: Vector2, reach: float) -> 
 	return unique
 
 
-func _hit_enemies_by_bullet(bullet: Dictionary, enemies: Array[Dictionary], damage: int, enemy_grid := {}) -> bool:
-	var hit := false
-	var bullet_shape := shape_for(bullet)
-	var bullet_center := CollisionUtil.shape_bound_center(bullet_shape)
-	var bullet_reach := CollisionUtil.shape_bound_radius(bullet_shape)
-	if not enemy_grid.is_empty():
-		for index in _enemy_grid_candidates(enemy_grid, bullet_center, bullet_reach):
-			if _hit_enemy_by_bullet(bullet, bullet_shape, bullet_center, bullet_reach, enemies[index], damage):
-				hit = true
-		return hit
-	for enemy in enemies:
-		if _hit_enemy_by_bullet(bullet, bullet_shape, bullet_center, bullet_reach, enemy, damage):
-			hit = true
-	return hit
+func _hit_enemies_by_shot(bullet: Dictionary, enemies: Array[Dictionary], every_enemy: Array, enemy_grid: Dictionary) -> bool:
+	var center: Vector2 = bullet.pos
+	var reach: float = bullet.radius + bullet.length * 0.5
+	var candidates: Array = every_enemy if enemy_grid.is_empty() else _enemy_grid_candidates(enemy_grid, center, reach)
+	var shape := {}
+	for index in candidates:
+		var enemy := enemies[index]
+		var pair_reach := reach + CollisionUtil.enemy_bound_radius(enemy)
+		if center.distance_squared_to(enemy.pos) > pair_reach * pair_reach:
+			continue
+		if shape.is_empty():
+			shape = shape_for(bullet)
+		if _hit_enemy_by_shot(bullet, shape, enemy):
+			bullet.struck = true
+	return bullet.get("struck", false)
 
 
-func _hit_enemy_by_bullet(bullet: Dictionary, bullet_shape: Dictionary, bullet_center: Vector2, bullet_reach: float, enemy: Dictionary, damage: int) -> bool:
-	var reach := bullet_reach + CollisionUtil.enemy_bound_radius(enemy)
-	if bullet_center.distance_squared_to(enemy.pos) > reach * reach:
-		return false
+func _hit_enemy_by_shot(bullet: Dictionary, bullet_shape: Dictionary, enemy: Dictionary) -> bool:
 	if not CollisionUtil.shape_overlaps_enemy(bullet_shape, enemy):
 		return false
-	if enemy.get("blocks_shots", false):
-		if not bullet.has("hit_effect_pos"):
-			bullet["hit_effect_pos"] = CollisionUtil.contact_point_on_enemy(bullet_shape, enemy, bullet.vel)
-		return true
-	if enemy.get("damageable", true):
-		if not bullet.has("hit_effect_pos"):
-			bullet["hit_effect_pos"] = CollisionUtil.contact_point_on_enemy(bullet_shape, enemy, bullet.vel)
-		enemy.life -= damage
-		return true
-	return false
-
-
-# Cheap bounding-circle reject so the exact capsule test only runs for bullets near the player.
-func _may_reach_player(bullet: Dictionary, player_pos: Vector2, player_reach: float) -> bool:
-	var reach: float = player_reach + bullet.radius + 0.001
-	if bullet.shape == "capsule":
-		reach += float(bullet.length) * 0.5
-	return (bullet.pos as Vector2).distance_squared_to(player_pos) <= reach * reach
+	var blocks: bool = enemy.get("blocks_shots", false)
+	if not blocks and not enemy.get("damageable", true):
+		return false
+	if not bullet.has("hit_effect_pos"):
+		bullet["hit_effect_pos"] = CollisionUtil.contact_point_on_enemy(bullet_shape, enemy, bullet.vel)
+	if not blocks:
+		enemy.life -= 1
+	return true
 
 
 func _hits_player(bullet: Dictionary, player_axis: Array[Vector2]) -> bool:
@@ -715,41 +498,6 @@ func _hits_player(bullet: Dictionary, player_axis: Array[Vector2]) -> bool:
 	if bullet_shape.type == "capsule":
 		return CollisionUtil.capsules_overlap(bullet_shape.a, bullet_shape.b, bullet_shape.radius, player_axis[0], player_axis[1], PlayerUtil.HIT_RADIUS)
 	return CollisionUtil.circle_overlaps_capsule(bullet_shape.pos, bullet_shape.radius, player_axis[0], player_axis[1], PlayerUtil.HIT_RADIUS)
-
-
-func _is_in_field_margin(pos: Vector2, field_w: float, field_h: float, margin: float) -> bool:
-	return (
-		pos.x >= -field_w * 0.5 - margin
-		and pos.x <= field_w * 0.5 + margin
-		and pos.y >= -field_h * 0.5 - margin
-		and pos.y <= field_h * 0.5 + margin
-	)
-
-
-func _material(albedo: Color, emission: Color, energy: float) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = albedo
-	mat.emission_enabled = true
-	mat.emission = emission
-	mat.emission_energy_multiplier = energy
-	mat.roughness = 0.42
-	return mat
-
-
-func _direction_line_mesh(length: float, width: float, color: Color) -> MeshInstance3D:
-	var line := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = width
-	mesh.bottom_radius = width
-	mesh.height = length
-	mesh.radial_segments = 6
-	line.mesh = mesh
-	line.rotation_degrees.x = 90.0
-	line.position = Vector3(0.0, 0.040, -length * 0.5)
-	var material := VisualMaterialsUtil.transparent_outline(color.darkened(0.10), 0.60, 0.35)
-	material.render_priority = 3
-	line.material_override = material
-	return line
 
 
 func _player_shot_wireframe(color: Color) -> Node3D:
@@ -922,7 +670,7 @@ func _boss_b1_glow_band(length: float, half_width: float, half_height: float) ->
 func _boss_b2_low_wedge() -> Node3D:
 	var root := Node3D.new()
 	root.name = "boss-b2-homing-wedge"
-	var color: Color = (_palette.zako3p as Color).lightened(0.12)
+	var color: Color = (_palette.get("zako3p", Color(0.34, 0.82, 1.0)) as Color).lightened(0.12)
 	var points := PackedVector3Array([
 		Vector3(0.0, 0.14, -0.24), Vector3(-0.15, 0.0, 0.18),
 		Vector3(0.15, 0.0, 0.18), Vector3(0.0, -0.11, 0.09),
@@ -959,40 +707,10 @@ func _edge_mesh(a: Vector3, b: Vector3, color: Color, width: float, alpha := 0.7
 	return edge
 
 
-func _endcap_mesh(pos: Vector2, radius: float, color: Color) -> MeshInstance3D:
-	var cap := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = radius * 2.0
-	mesh.radial_segments = 8
-	mesh.rings = 4
-	cap.mesh = mesh
-	cap.position = _to_world(pos, 0.0)
-	cap.material_override = _material(color, color, 1.2)
-	return cap
-
-
-func _length_for_shape(shape: String, length_override: float) -> float:
-	if length_override > 0.0:
-		return length_override
-	if shape == "capsule":
-		return HOSTILE_CAPSULE_BULLET_LENGTH
-	if shape == "line":
-		return LINE_BULLET_LENGTH
-	return 0.0
-
-
 func _turn_toward_angle(current: float, target: float, max_delta: float) -> float:
 	return current + clampf(angle_difference(current, target), -max_delta, max_delta)
 
 
-func _visual_rotation_for_bullet(angle: float, behavior: String) -> float:
-	return -angle - PI * 0.5 if behavior == "boss_b2" else -angle + PI * 0.5
-
-
-func _basis_with_local_scale(basis: Basis, scale: Vector3) -> Basis:
-	return basis * Basis.from_scale(scale)
-
-
-func _to_world(v: Vector2, height: float) -> Vector3:
-	return Vector3(v.x, height, v.y)
+# Cosine and sine of the turn that points a model's -Z rear along the flight angle.
+static func _facing_for_angle(angle: float) -> Vector2:
+	return Vector2(sin(angle), cos(angle))

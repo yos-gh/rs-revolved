@@ -14,12 +14,10 @@ func _init() -> void:
 	manager.spawn_hostile_bullet(Vector2.ZERO, 0.0, BulletManagerUtil.BULLET0_SPEED, true, "circle")
 	manager.flush_visual_batches()
 	var bullet0: Dictionary = manager.bullets[-1]
-	assert(bullet0.node == null)
-	assert(bullet0.batched_visual)
-	var bullet0_batch := manager.get_node("BatchedBulletVisuals/bullet0_outer-batch") as MultiMeshInstance3D
+	var bullet0_batch := manager.get_node("BatchedBulletVisuals/bullet0-0") as MultiMeshInstance3D
 	assert(bullet0_batch != null)
 	assert(bullet0_batch.multimesh.visible_instance_count == 1)
-	assert(float(bullet0.radius) <= _convex_mesh_inradius(bullet0_batch.multimesh.mesh, Vector3.ONE * BulletManagerUtil.BULLET0_VISUAL_SCALE) + 0.0001)
+	assert(float(bullet0.radius) <= _convex_mesh_inradius(bullet0_batch.multimesh.mesh, Vector3.ONE) + 0.0001)
 
 	manager.spawn_hostile_bullet(Vector2.ZERO, 0.0, BulletManagerUtil.BULLET1_SPEED, true, "capsule")
 	manager.flush_visual_batches()
@@ -45,9 +43,10 @@ func _init() -> void:
 	manager.spawn_hostile_bullet(Vector2.ZERO, 0.0, BulletManagerUtil.BOSS_B2_SPEED, true, "boss_b2")
 	manager.flush_visual_batches()
 	var boss_b2: Dictionary = manager.bullets[-1]
-	var wedge := (boss_b2.node as Node3D).find_child("boss-b2-homing-wedge", true, false) as Node3D
+	var wedge: Node3D = manager._boss_b2_low_wedge()
 	var wedge_face := wedge.get_child(0) as MeshInstance3D
 	assert(float(boss_b2.radius) <= _triangle_mesh_inradius(wedge_face) + 0.0001)
+	wedge.free()
 
 	manager.queue_free()
 	await process_frame

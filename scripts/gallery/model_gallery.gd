@@ -31,7 +31,6 @@ const PLAYER_CORE_COLOR := Color(1.00, 0.86, 0.35)
 const BOSS_B1_COLOR := Color(0.78, 0.96, 1.0)
 const BOSS_B1_EDGE_COLOR := Color(0.28, 0.68, 0.70)
 const BOSS_CORE_COLOR := Color(0.30, 0.92, 1.00)
-const BOSS_T1_COLOR := Color(0.24, 0.86, 1.00)
 const BOSS_T1_GUN_COLOR := Color(1.00, 0.70, 0.20)
 const BOSS_CAGED_CORE_OUTLINE_WIDTH := 0.040
 const BOSS_CAGED_PRIMARY_RING_WIDTH := 0.032
@@ -71,9 +70,12 @@ const CANDIDATE_NAMES := [
 	["DRAG  ROTATE"],
 ]
 
+const CATEGORY_SCALES := {3: 2.7, 4: 0.82, 5: 2.2, 7: 2.8, 9: 2.8, 11: 0.78, 12: 1.7, 14: 2.0, 15: 1.45, 16: 2.6, 17: 0.82, 18: 0.72, 19: 3.1, 20: 2.4, 21: 2.4, 22: 1.6, 23: 0.85, 24: 4.0}
+
 var gallery_layer: CanvasLayer
 var candidate_roots: Array[Node3D] = []
 var category_roots: Array[Node3D] = []
+var category_builders: Array = []
 var heading_label: Label
 var candidate_label: Label
 var category_index := 0
@@ -87,14 +89,15 @@ func set_adopted_builders(builders: Dictionary) -> void:
 
 
 func _ready() -> void:
-	_build_categories()
+	_setup_categories()
 	_build_labels()
-	_show_category(0)
 	visible = false
 	gallery_layer.visible = false
 
 
 func set_active(value: bool) -> void:
+	if value:
+		_show_category(category_index)
 	visible = value
 	gallery_layer.visible = value
 
@@ -106,22 +109,15 @@ func update_gallery(delta: float) -> void:
 			continue
 		var diagonal_axis := Vector3(0.30 + index * 0.05, 1.0, 0.18).normalized()
 		root.rotate(diagonal_axis, delta * (0.36 + index * 0.08))
-	for ring in find_children("boss-core-ring-cw*", "Node3D", true, false):
+	var category_root := category_roots[category_index]
+	for ring in category_root.find_children("boss-core-ring-cw*", "Node3D", true, false):
 		ring.rotate_y(delta * 1.05)
-	for ring in find_children("boss-core-ring-ccw*", "Node3D", true, false):
+	for ring in category_root.find_children("boss-core-ring-ccw*", "Node3D", true, false):
 		ring.rotate_y(-delta * 1.75)
-	for orbit in find_children("boss-core-gun-orbit", "Node3D", true, false):
+	for orbit in category_root.find_children("boss-core-gun-orbit", "Node3D", true, false):
 		orbit.rotate_y(delta * 0.55)
-	for sweep in find_children("mousetarget-visibility-sweep", "Node3D", true, false):
+	for sweep in category_root.find_children("mousetarget-visibility-sweep", "Node3D", true, false):
 		sweep.rotate_y(delta * 8.0)
-
-
-func candidate_count() -> int:
-	return candidate_roots.size()
-
-
-func category_count() -> int:
-	return category_roots.size()
 
 
 func change_category(direction: int) -> void:
@@ -152,8 +148,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _build_categories() -> void:
-	var category_builders: Array = [
+func _setup_categories() -> void:
+	category_builders = [
 		[_build_zako0_transparent_mix, _build_zako0_soft_add, _build_zako0_faint_glow],
 		[_build_zako1_thin_wedge, _build_zako1_low_prism, _build_zako1_ridged_diamond],
 		[_build_zako2_four_tiles, _build_zako2_pinwheel_tiles, _build_zako2_fan_blocks],
@@ -185,57 +181,24 @@ func _build_categories() -> void:
 		category_root.name = CATEGORY_NAMES[category].replace(" / ", "-").replace(" ", "_")
 		add_child(category_root)
 		category_roots.append(category_root)
-		for index in category_builders[category].size():
-			var root := Node3D.new()
-			root.name = CANDIDATE_NAMES[category][index].replace("  ", "_")
-			root.position = Vector3(0.0, 1.2, 0.0) if category == 24 else Vector3((index - 1) * 4.2, 0.55, 0.0)
-			root.scale = Vector3.ONE * _category_scale(category)
-			root.rotation = Vector3.ZERO if category == 24 else Vector3(deg_to_rad(-8.0 + index * 8.0), 0.0, deg_to_rad(7.0 - index * 7.0))
-			if category == 24:
-				root.set_meta("manual_gallery_rotation", true)
-			category_root.add_child(root)
-			var builder: Callable = adopted_builders.get("%d:%d" % [category, index], category_builders[category][index])
-			builder.call(root)
 
 
-func _category_scale(category: int) -> float:
-	if category == 3:
-		return 2.7
-	if category == 4:
-		return 0.82
-	if category == 5:
-		return 2.2
-	if category == 7:
-		return 2.8
-	if category == 9:
-		return 2.8
-	if category == 11:
-		return 0.78
-	if category == 12:
-		return 1.7
-	if category == 14:
-		return 2.0
-	if category == 15:
-		return 1.45
-	if category == 16:
-		return 2.6
-	if category == 17:
-		return 0.82
-	if category == 18:
-		return 0.72
-	if category == 19:
-		return 3.1
-	if category == 20:
-		return 2.4
-	if category == 21:
-		return 2.4
-	if category == 22:
-		return 1.6
-	if category == 23:
-		return 0.85
-	if category == 24:
-		return 4.0
-	return 1.0
+# The models are only built once their category is shown: the gallery is rarely opened.
+func _build_category(category: int) -> void:
+	var category_root := category_roots[category]
+	if category_root.get_child_count() > 0:
+		return
+	for index in category_builders[category].size():
+		var root := Node3D.new()
+		root.name = CANDIDATE_NAMES[category][index].replace("  ", "_")
+		root.position = Vector3(0.0, 1.2, 0.0) if category == 24 else Vector3((index - 1) * 4.2, 0.55, 0.0)
+		root.scale = Vector3.ONE * CATEGORY_SCALES.get(category, 1.0)
+		root.rotation = Vector3.ZERO if category == 24 else Vector3(deg_to_rad(-8.0 + index * 8.0), 0.0, deg_to_rad(7.0 - index * 7.0))
+		if category == 24:
+			root.set_meta("manual_gallery_rotation", true)
+		category_root.add_child(root)
+		var builder: Callable = adopted_builders.get("%d:%d" % [category, index], category_builders[category][index])
+		builder.call(root)
 
 
 func _build_labels() -> void:
@@ -278,6 +241,7 @@ func _build_labels() -> void:
 
 func _show_category(index: int) -> void:
 	category_index = index
+	_build_category(index)
 	for root_index in category_roots.size():
 		category_roots[root_index].visible = root_index == category_index
 	candidate_roots.clear()
@@ -447,14 +411,6 @@ func _bullet0_spindle_points(half_length: float, half_width: float, height: floa
 		Vector3(0.0, height, half_length), Vector3(half_width * 0.72, height, half_length * 0.67),
 		Vector3(half_width, height, 0.0), Vector3(half_width * 0.72, height, -half_length * 0.67),
 	]
-
-
-func _build_zakom0_low_wall(root: Node3D) -> void:
-	_add_zakom0_wall_frame(root, 0.22, false)
-
-
-func _build_zakom0_raised_wall(root: Node3D) -> void:
-	_add_zakom0_wall_frame(root, 0.40, false)
 
 
 func _build_zakom0_stepped_wall(root: Node3D) -> void:
@@ -1463,16 +1419,6 @@ func _add_boss_core_gun_orbit(root: Node3D, radius: float, count: int) -> void:
 		_add_zako4_box_part(gun, Vector3.ZERO, Vector3(0.16, 0.11, 0.22), BOSS_CORE_COLOR.darkened(0.12))
 
 
-func _build_boss_t1_square_carrier(root: Node3D) -> void:
-	_add_boss_t1_frame(root, 0.16, false, false)
-	_add_boss_t1_guns(root, 0.08)
-
-
-func _build_boss_t1_braced_fortress(root: Node3D) -> void:
-	_add_boss_t1_frame(root, 0.22, true, false)
-	_add_boss_t1_guns(root, 0.13)
-
-
 func _build_boss_t1_stepped_citadel(root: Node3D) -> void:
 	_add_boss_t_rapid_rail_body(root)
 	_add_boss_t1_guns(root, 0.20)
@@ -1801,18 +1747,6 @@ func _add_bullet0_tail(root: Node3D, start: Vector3, finish: Vector3, color := B
 	_add_styled_edge(root, start, finish, 0.010, color, 0.42, 0.85, true, 3)
 
 
-func _add_octahedron(root: Node3D, radius: float, color: Color) -> void:
-	var points := [
-		Vector3(0.0, radius, 0.0), Vector3(-radius, 0.0, 0.0),
-		Vector3(0.0, 0.0, -radius), Vector3(radius, 0.0, 0.0),
-		Vector3(0.0, 0.0, radius), Vector3(0.0, -radius, 0.0),
-	]
-	_add_polyhedron(root, points, [
-		0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1,
-		5, 2, 1, 5, 3, 2, 5, 4, 3, 5, 1, 4,
-	], [[1, 2], [2, 3], [3, 4], [4, 1], [0, 1], [0, 2], [0, 3], [0, 4]], color)
-
-
 func _add_ring(root: Node3D, radius: float, tube: float, color: Color) -> void:
 	var ring := MeshInstance3D.new()
 	var mesh := TorusMesh.new()
@@ -1835,12 +1769,6 @@ func _add_smooth_ring(root: Node3D, radius: float, tube: float, color: Color) ->
 	ring.mesh = mesh
 	ring.material_override = VisualMaterialsUtil.outline(color, 0.26, 0.90)
 	root.add_child(ring)
-
-
-func _add_polyhedron(root: Node3D, points: Array, indices: Array, edges: Array, color: Color) -> void:
-	_add_face(root, points, indices, color)
-	for edge in edges:
-		_add_edge(root, points[edge[0]], points[edge[1]], 0.035, color.lightened(0.18))
 
 
 func _add_face(root: Node3D, points: Array, indices: Array, color: Color, alpha := 0.32, emission := 0.75) -> void:

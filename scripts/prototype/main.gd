@@ -14,8 +14,11 @@ const PlayerUtil := preload("res://scripts/game/player.gd")
 const GumControllerUtil := preload("res://scripts/game/gum_controller.gd")
 const BossGumControllerUtil := preload("res://scripts/game/boss_gum_controller.gd")
 const BulletManagerUtil := preload("res://scripts/game/bullet_manager.gd")
+const ShaderWarmupUtil := preload("res://scripts/core/shader_warmup.gd")
+const EnemyDebrisUtil := preload("res://scripts/game/enemy_debris.gd")
 const EnemyUtil := preload("res://scripts/game/enemy.gd")
 const SpawnerUtil := preload("res://scripts/game/spawner.gd")
+const BossTentacleUtil := preload("res://scripts/game/boss_tentacle.gd")
 const BossUtil := preload("res://scripts/game/boss.gd")
 const ModelGalleryUtil := preload("res://scripts/gallery/model_gallery.gd")
 const GameHudUtil := preload("res://scripts/ui/game_hud.gd")
@@ -26,11 +29,12 @@ const MENU_ATLAS := preload("res://assets/ui/original_svg/menu.svg")
 const TITLE_ATLAS := preload("res://assets/ui/original_svg/title.svg")
 const VisualMaterialsUtil := preload("res://scripts/core/visual_materials.gd")
 const VisualMotionUtil := preload("res://scripts/core/visual_motion.gd")
-const MultiMeshStreamUtil := preload("res://scripts/core/multimesh_stream.gd")
+const MultiMeshBatchUtil := preload("res://scripts/core/multimesh_batch.gd")
+const ModelBakerUtil := preload("res://scripts/core/model_baker.gd")
+const AfterimagesUtil := preload("res://scripts/core/afterimages.gd")
 
 const BASE_FIELD_W := PlayfieldUtil.BASE_FIELD_W
 const BASE_FIELD_H := PlayfieldUtil.BASE_FIELD_H
-const PLAYFIELD_SCALE := PlayfieldUtil.SCALE
 const FIELD_W := PlayfieldUtil.FIELD_W
 const FIELD_H := PlayfieldUtil.FIELD_H
 const FIELD_EDGE_MARGIN := 0.35
@@ -79,7 +83,6 @@ const BOSS_RING_INNER_ALPHA := 0.13
 const BOSS_RING_PRIMARY_ALPHA := 0.30
 const BOSS_RING_OUTER_ALPHA := 0.50
 const BOSS_RIBBON_EDGE_WIDTH := 0.010
-const BOSS_CONNECTION_PULSES := 3
 const BOSS_CORE_GEM_STRETCH := 1.45
 const BOSS_CORE_GEM_TILT := 0.55
 # Same on-screen weight as the other models' outlines (ZAKO_BASE_OUTLINE_WIDTH at ~1x scale).
@@ -116,6 +119,14 @@ const BOSS_TURRET_RADII := {
 	"boss_turret_t3": 0.76 * BOSS_TURRET_VISUAL_SCALE * BOSS_TURRET_OVERALL_SCALE,
 }
 const BOSS_TURRET_LIFE := 240
+# How high each turret's guns reach above its base; body pieces below that are drawn under them.
+const BOSS_TURRET_GUN_TOPS := {"boss_turret_t1": 0.343, "boss_turret_t2": 0.552, "boss_turret_t3": 0.356}
+# Turret parts that boss.gd animates on their own.
+const BOSS_TURRET_MOVING_PARTS := [
+	"boss-t-body-visual", "boss-t-tripod-base", "boss-t-slow-gun", "boss-t-slow-gun-cube",
+	"boss-t1-rapid-gun*", "boss-t2-opposing-gun", "boss-t2-direction-gun*", "boss-t3-emitter*",
+	"boss-t-muzzle-glint",
+]
 const BOSS_T_SLOW_GUN_EDGE_WIDTH := 0.015
 const BOSS_T_RAPID_GUN_EDGE_WIDTH := 0.016
 const BOSS_T_DIRECTION_GUN_EDGE_WIDTH := 0.017
@@ -130,11 +141,6 @@ const TUNNEL_VISUAL_HEIGHT := 0.018
 # then dip below y = 0 without the background occluding them.
 const BACKGROUND_DEPTH_DROP := 6.0
 const TUNNEL_BASE_SQUASH := 0.58
-const TUNNEL_STREAM_LANES := 4
-const TUNNEL_STREAM_PLATES_PER_LANE := 16
-const TUNNEL_STREAM_HEIGHT := 0.028
-const TUNNEL_STREAM_SPEED := 9.2
-const TUNNEL_STREAM_ENABLED := false
 const BACKGROUND_LIGHT_BASE_ROTATION := Vector3(-70.0, -25.0, 0.0)
 const BACKGROUND_LIGHT_BREATH_DEPTH := 0.22
 const BACKGROUND_LIGHT_BREATH_SPEED := 0.18
@@ -158,27 +164,10 @@ const TUNNEL_GLOW_EMISSION_DARKEN := 0.24
 const TUNNEL_GLOW_RADIAL_EMISSION_DARKEN := 0.38
 const TUNNEL_GLOW_RING_ENERGY := 2.75
 const TUNNEL_GLOW_RADIAL_ENERGY := 1.85
-const SOFT_SHADOW_TINT := Color(0.018, 0.105, 0.120)
-const SOFT_SHADOW_FEATHER := 1.52
-const SOFT_SHADOW_CENTER_ALPHA := 0.92
-const SOFT_SHADOW_INNER_ALPHA := 0.42
-const ENEMY_PLATE_SHADOW_ALPHA := 0.22
-const ENEMY_BATCH_PLATE_SHADOW_ALPHA := 0.24
-const PLAYER_PLATE_SHADOW_ALPHA := 0.20
 const TUNNEL_SHADOW_HEIGHT := 0.035
-const TUNNEL_SHADOW_CENTER_SCALE := 0.36
-const TUNNEL_SHADOW_EDGE_SCALE := 1.85
-# Afterimage on the tunnel, after the original's shadow(): a 0.4x copy at half alpha,
-# pulled a third of the way toward the vanishing point and drawn on the background layer.
-const AFTERIMAGE_ENABLED := true
-const AFTERIMAGE_SCALE := 0.4
-const AFTERIMAGE_PULL := 1.0 / 3.0
-const AFTERIMAGE_ALPHA := 0.5
-const AFTERIMAGE_CULL_MARGIN := 40.0
 const TUNNEL_WIRE_SHADER := preload("res://assets/shaders/tunnel_wire.gdshader")
+const BOSS_WIRE_SPHERE_SHADER := preload("res://assets/shaders/baked_wire_sphere.gdshader")
 const TUNNEL_FACE_SHADER := preload("res://assets/shaders/tunnel_face.gdshader")
-const AFTERIMAGE_MIX_SHADER := preload("res://assets/shaders/afterimage_mix.gdshader")
-const AFTERIMAGE_ADD_SHADER := preload("res://assets/shaders/afterimage_add.gdshader")
 # Tunnel blur is 0.7 (near) .. 2.4 px (far); afterimages blur on their own pass.
 const AFTERIMAGE_NEAR_BLUR_PX := 2.0
 const AFTERIMAGE_FAR_BLUR_PX := 3.6
@@ -361,9 +350,28 @@ var spawner := SpawnerUtil.new()
 var boss := BossUtil.new()
 
 var enemies: Array[Dictionary] = []
-var enemy_flip := false
 var enemy_visual_batch_root: Node3D
 var enemy_visual_batches := {}
+var boss_light_leak_shader: Shader
+# Kept so the renderer holds on to the shaders compiled for them at startup.
+var warm_materials: Array[Material] = []
+var effect_clock := 0.0
+# Movement and attack of each enemy kind; the boss parts are run by `boss`.
+var enemy_updaters := {
+	"zako0": _update_zako0,
+	"zako1": _update_zako1,
+	"zako2": _update_zako2,
+	"zako4": _update_zako4,
+	"zako3": _update_zako3,
+	"zako3p": _update_zako3p,
+	"zako5": _update_zako5,
+	"zako6": _update_zako6,
+	"zako7": _update_zako7,
+	"zako7p": _update_zako7p,
+	"zakoM0": _update_zako_m0,
+	"zakoM1": _update_zako_m1,
+}
+var enemy_afterimage_material: ShaderMaterial
 var chain_seq := 0
 var game_time_scale := 1.0
 var object_pressure := 0
@@ -376,10 +384,8 @@ var tunnel_root: Node3D
 var background_dof: BackgroundDofUtil
 var tunnel_ring_multimesh: MultiMesh
 var tunnel_radial_multimesh: MultiMesh
-var tunnel_stream_multimesh: MultiMesh
 var tunnel_ring_shape := PackedVector4Array()
 var tunnel_ring_twist := PackedVector2Array()
-var tunnel_stream_material: Material
 var tunnel_ring_material: ShaderMaterial
 var tunnel_radial_material: ShaderMaterial
 var tunnel_face_material: ShaderMaterial
@@ -399,11 +405,11 @@ var aim_reticle_sweep: Node3D
 var aim_reticle_fire_blend := 0.0
 var aim_reticle_applied_blend := -1.0
 var shared_unit_box_mesh: BoxMesh
-var player_shadow: Node3D
+var player_afterimage: AfterimagesUtil.ModelAfterimage
 var afterimage_dof: BackgroundDepthOfField
 var effect_afterimages: Array[Dictionary] = []
 var afterimage_vanish := Vector2.ZERO
-var _afterimage_materials := {}
+var _baked_templates := {}
 var aim_reticle_timer := 0.0
 var backfire_timer := 0.0
 var player_spawn_effect_timer := 0.0
@@ -466,7 +472,7 @@ func _ready() -> void:
 	_setup_bullets()
 	_setup_enemy_visual_batches()
 	_setup_player()
-	_setup_player_shadow()
+	_setup_player_afterimage()
 	_setup_aim_reticle()
 	_setup_gum()
 	_setup_boss_gum()
@@ -479,6 +485,7 @@ func _ready() -> void:
 	_setup_game_over()
 	_setup_arcade_clear()
 	_set_title_visible(true)
+	_warm_up_shaders()
 
 
 func _notification(what: int) -> void:
@@ -488,9 +495,14 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		app_has_focus = true
 		_refresh_mouse_mode.call_deferred()
+	elif what == NOTIFICATION_PREDELETE:
+		for template in _baked_templates.values():
+			template.free()
 
 
 func _process(delta: float) -> void:
+	effect_clock += delta
+	RenderingServer.global_shader_parameter_set("effect_clock", effect_clock)
 	if Input.is_action_just_pressed("gamepad_back"):
 		_handle_escape()
 		return
@@ -540,12 +552,12 @@ func _process(delta: float) -> void:
 		player.update_motion(sim_delta, FIELD_W, FIELD_H, FIELD_EDGE_MARGIN)
 		_refresh_gamepad_aim_anchor()
 		_update_player_spawn_effect(sim_delta)
-		_update_player_shadow()
+		_update_player_afterimage()
 		_update_player_backfire(sim_delta)
 		gum_controller.update_controller(sim_delta, player.pos, player.angle, player.aim_pos, bullet_manager.bullets, enemies, bullet_manager.shape_for, _gamepad_gum_launch_bounds())
 	else:
 		player.visible = false
-		_update_player_shadow()
+		_update_player_afterimage()
 		gum_controller.visible = false
 	_update_boss_gum_attack(sim_delta, _player_can_be_hit())
 	if bullet_manager.update_bullets(sim_delta, FIELD_W, FIELD_H, DESPAWN_MARGIN, _player_can_be_hit(), _player_hit_axis(), enemies):
@@ -796,21 +808,17 @@ func _setup_background_tunnel() -> void:
 	_create_tunnel_multimesh(TUNNEL_RING_COUNT * TUNNEL_SEGMENTS, panel, tunnel_face_material)
 	tunnel_ring_shape.resize(TUNNEL_RING_COUNT)
 	tunnel_ring_twist.resize(TUNNEL_RING_COUNT)
-	tunnel_stream_material = VisualMaterialsUtil.flat_face(Color(0.94, 0.98, 1.0), 0.09, 0.42)
-	var stream_count := TUNNEL_STREAM_LANES * TUNNEL_STREAM_PLATES_PER_LANE if TUNNEL_STREAM_ENABLED else 0
-	tunnel_stream_multimesh = _create_tunnel_stream_multimesh(stream_count, tunnel_stream_material)
 	# The tunnel renders separately and is composited back with a soft depth-of-field blur.
 	for child in tunnel_root.get_children():
 		BackgroundDofUtil.assign_layer(child)
 	background_dof = BackgroundDofUtil.new()
 	add_child(background_dof)
 	background_dof.setup(camera, world_environment.environment, TUNNEL_VISUAL_HEIGHT - BACKGROUND_DEPTH_DROP, TUNNEL_NEAR_RADIUS)
-	if AFTERIMAGE_ENABLED:
-		afterimage_dof = BackgroundDofUtil.new()
-		add_child(afterimage_dof)
-		afterimage_dof.setup(camera, world_environment.environment, TUNNEL_SHADOW_HEIGHT - BACKGROUND_DEPTH_DROP, TUNNEL_NEAR_RADIUS, BackgroundDofUtil.AFTERIMAGE_LAYER)
-		afterimage_dof.set_blur(AFTERIMAGE_NEAR_BLUR_PX, AFTERIMAGE_FAR_BLUR_PX)
-		afterimage_dof.resolution_scale = AFTERIMAGE_RESOLUTION_SCALE
+	afterimage_dof = BackgroundDofUtil.new()
+	add_child(afterimage_dof)
+	afterimage_dof.setup(camera, world_environment.environment, TUNNEL_SHADOW_HEIGHT - BACKGROUND_DEPTH_DROP, TUNNEL_NEAR_RADIUS, BackgroundDofUtil.AFTERIMAGE_LAYER)
+	afterimage_dof.set_blur(AFTERIMAGE_NEAR_BLUR_PX, AFTERIMAGE_FAR_BLUR_PX)
+	afterimage_dof.resolution_scale = AFTERIMAGE_RESOLUTION_SCALE
 
 
 func _tunnel_wire_material(radial: bool, albedo: Color, emission: Color, energy: float) -> ShaderMaterial:
@@ -847,22 +855,6 @@ func _create_tunnel_multimesh(instance_count: int, mesh: Mesh, material: Materia
 	return multimesh
 
 
-func _create_tunnel_stream_multimesh(instance_count: int, material: Material) -> MultiMesh:
-	var box := BoxMesh.new()
-	box.size = Vector3.ONE
-	var multimesh := MultiMesh.new()
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.instance_count = instance_count
-	multimesh.mesh = box
-	multimesh.custom_aabb = AABB(Vector3(-40.0, -1.0, -40.0), Vector3(80.0, 2.0, 80.0))
-	var instance := MultiMeshInstance3D.new()
-	instance.name = "TunnelStreamPlates"
-	instance.multimesh = multimesh
-	instance.material_override = material
-	tunnel_root.add_child(instance)
-	return multimesh
-
-
 func _setup_scanlines() -> void:
 	scanline_root = Node3D.new()
 	scanline_root.name = "RisingScanlines"
@@ -881,7 +873,6 @@ func _update_background_tunnel(delta: float) -> void:
 	_update_background_light()
 	scanline_time += delta * (0.10 + tunnel_speed * 0.035)
 	_update_scanlines()
-	_update_tunnel_stream_plates()
 	_update_tunnel_rings()
 	for mat in [tunnel_ring_material, tunnel_radial_material, tunnel_face_material]:
 		mat.set_shader_parameter("ring_shape", tunnel_ring_shape)
@@ -889,8 +880,7 @@ func _update_background_tunnel(delta: float) -> void:
 	afterimage_vanish = _tunnel_center_at(0.0)
 	background_dof.update_focus(afterimage_vanish, TUNNEL_BASE_SQUASH)
 	RenderingServer.global_shader_parameter_set("afterimage_vanish", afterimage_vanish)
-	if afterimage_dof != null:
-		afterimage_dof.update_focus(afterimage_vanish, TUNNEL_BASE_SQUASH)
+	afterimage_dof.update_focus(afterimage_vanish, TUNNEL_BASE_SQUASH)
 
 
 # Per-ring terms (center, radius, squash, twist) are shared by every segment; the tunnel shader
@@ -907,101 +897,6 @@ func _update_tunnel_rings() -> void:
 		var angle_offset := depth * twist_rate + base_twist + sin(tunnel_time * 0.31 + depth * 0.23) * 0.55
 		tunnel_ring_shape[ring] = Vector4(center.x, center.y, radius, squash_radius)
 		tunnel_ring_twist[ring] = Vector2(angle_offset, depth)
-
-
-func _update_tunnel_stream_plates() -> void:
-	if not TUNNEL_STREAM_ENABLED or tunnel_stream_multimesh == null:
-		return
-	var instance_index := 0
-	for lane in range(TUNNEL_STREAM_LANES):
-		var lane_phase := float(lane) / float(TUNNEL_STREAM_LANES)
-		var scroll_phase := tunnel_time * TUNNEL_STREAM_SPEED / float(TUNNEL_RING_COUNT) + lane_phase * 0.053
-		for plate in range(TUNNEL_STREAM_PLATES_PER_LANE):
-			var plate_phase := fposmod(float(plate) / float(TUNNEL_STREAM_PLATES_PER_LANE) + scroll_phase, 1.0)
-			var depth := _tunnel_stream_depth_from_phase(plate_phase)
-			var transform := _tunnel_stream_plate_transform(depth, lane, plate, plate_phase)
-			tunnel_stream_multimesh.set_instance_transform(instance_index, transform)
-			instance_index += 1
-
-
-func _tunnel_stream_depth_from_phase(phase: float) -> float:
-	return pow(clampf(phase, 0.0, 1.0), 2.30) * (float(TUNNEL_RING_COUNT) - 0.001)
-
-
-func _tunnel_stream_plate_transform(depth: float, lane: int, plate: int, plate_phase: float) -> Transform3D:
-	var normalized_depth := clampf(depth / float(TUNNEL_RING_COUNT - 1), 0.0, 1.0)
-	var pos := _tunnel_stream_plate_position(depth, lane, plate)
-	var max_depth := float(TUNNEL_RING_COUNT) - 0.001
-	var sample_depth := 0.18
-	var previous_pos := _tunnel_stream_plate_position(maxf(0.0, depth - sample_depth), lane, plate)
-	var next_pos := _tunnel_stream_plate_position(minf(max_depth, depth + sample_depth), lane, plate)
-	var travel := next_pos - previous_pos
-	if travel.is_zero_approx():
-		travel = Vector2.RIGHT
-	var direction := travel.normalized()
-	var before_direction := (pos - previous_pos).normalized()
-	var after_direction := (next_pos - pos).normalized()
-	var straightness := clampf((before_direction.dot(after_direction) + 1.0) * 0.5, 0.0, 1.0)
-	var curve_length_factor := lerpf(0.52, 1.0, pow(straightness, 0.45))
-	var interval_length := _tunnel_stream_neighbor_interval(pos, lane, plate, plate_phase)
-	var base_length := lerpf(0.08, 2.10, pow(normalized_depth, 1.35)) * curve_length_factor
-	var length := minf(base_length, interval_length * 0.55)
-	var width := lerpf(0.036, 0.290, pow(normalized_depth, 1.15))
-	var wall_side_2d := _tunnel_stream_wall_side(depth, lane)
-	var side_blend := wall_side_2d.lerp(Vector2(-direction.y, direction.x), 0.28).normalized()
-	var side := Vector3(side_blend.x, 0.0, side_blend.y) * width
-	var up := Vector3.UP * 0.010
-	var forward := Vector3(direction.x, 0.0, direction.y) * length
-	var basis := Basis(side, up, forward)
-	return Transform3D(basis, _to_world(pos, TUNNEL_STREAM_HEIGHT))
-
-
-func _tunnel_stream_neighbor_interval(pos: Vector2, lane: int, plate: int, plate_phase: float) -> float:
-	var phase_step := 1.0 / float(TUNNEL_STREAM_PLATES_PER_LANE)
-	var interval := INF
-	if plate_phase >= phase_step:
-		var previous_depth := _tunnel_stream_depth_from_phase(plate_phase - phase_step)
-		interval = minf(interval, pos.distance_to(_tunnel_stream_plate_position(previous_depth, lane, plate)))
-	if plate_phase <= 1.0 - phase_step:
-		var next_depth := _tunnel_stream_depth_from_phase(plate_phase + phase_step)
-		interval = minf(interval, pos.distance_to(_tunnel_stream_plate_position(next_depth, lane, plate)))
-	if is_inf(interval):
-		return 1.0
-	return maxf(interval, 0.12)
-
-
-func _tunnel_stream_wall_side(depth: float, lane: int) -> Vector2:
-	var angle_step := 0.022
-	var normalized_depth := clampf(depth / float(TUNNEL_RING_COUNT - 1), 0.0, 1.0)
-	var center := _tunnel_center_at(normalized_depth)
-	var perspective := pow(normalized_depth, 2.80)
-	var radius := lerpf(TUNNEL_FAR_RADIUS, TUNNEL_NEAR_RADIUS, perspective)
-	var lane_t := float(lane) / float(TUNNEL_STREAM_LANES)
-	var lane_curve := sin(normalized_depth * PI * 1.15 + float(lane) * 1.71 + tunnel_time * 0.30) * 0.30
-	lane_curve += sin(normalized_depth * TAU * 0.42 + float(lane) * 0.83 - tunnel_time * 0.17) * 0.10
-	var angle := lane_t * TAU + lane_curve
-	var squash := 0.58 + sin(tunnel_time * 0.29 + depth * 0.14) * 0.12
-	var float_out := lerpf(0.16, 0.72, pow(normalized_depth, 0.82))
-	var before := center + Vector2(cos(angle - angle_step) * (radius + float_out), sin(angle - angle_step) * (radius + float_out) * squash)
-	var after := center + Vector2(cos(angle + angle_step) * (radius + float_out), sin(angle + angle_step) * (radius + float_out) * squash)
-	var side := after - before
-	if side.is_zero_approx():
-		return Vector2.RIGHT
-	return side.normalized()
-
-
-func _tunnel_stream_plate_position(depth: float, lane: int, _plate: int) -> Vector2:
-	var normalized_depth := clampf(depth / float(TUNNEL_RING_COUNT - 1), 0.0, 1.0)
-	var center := _tunnel_center_at(normalized_depth)
-	var perspective := pow(normalized_depth, 2.80)
-	var radius := lerpf(TUNNEL_FAR_RADIUS, TUNNEL_NEAR_RADIUS, perspective)
-	var lane_t := float(lane) / float(TUNNEL_STREAM_LANES)
-	var lane_curve := sin(normalized_depth * PI * 1.15 + float(lane) * 1.71 + tunnel_time * 0.30) * 0.30
-	lane_curve += sin(normalized_depth * TAU * 0.42 + float(lane) * 0.83 - tunnel_time * 0.17) * 0.10
-	var angle := lane_t * TAU + lane_curve
-	var squash := 0.58 + sin(tunnel_time * 0.29 + depth * 0.14) * 0.12
-	var float_out := lerpf(0.16, 0.72, pow(normalized_depth, 0.82))
-	return center + Vector2(cos(angle) * (radius + float_out), sin(angle) * (radius + float_out) * squash)
 
 
 func _update_scanlines() -> void:
@@ -1059,20 +954,6 @@ func _background_profile() -> Dictionary:
 	return {"wire": Color(0.20, 0.48, 1.00), "bg": Color(0.003, 0.009, 0.040), "speed": 1.35, "light": 0.62}
 
 
-func _tunnel_point(ring: int, segment: int) -> Vector2:
-	var depth := _tunnel_depth(ring)
-	var normalized_depth := depth / float(TUNNEL_RING_COUNT - 1)
-	var perspective := pow(normalized_depth, 2.80)
-	var radius := lerpf(TUNNEL_FAR_RADIUS, TUNNEL_NEAR_RADIUS, perspective)
-	var segment_t := float(segment) / float(TUNNEL_SEGMENTS)
-	var twist_rate := 0.30 + sin(tunnel_time * 0.19) * 0.18
-	var twist := depth * twist_rate + tunnel_time * 0.72
-	var angle := segment_t * TAU + twist + sin(tunnel_time * 0.31 + depth * 0.23) * 0.55
-	var center := _tunnel_center_at(normalized_depth)
-	var squash := 0.58 + sin(tunnel_time * 0.29 + depth * 0.14) * 0.12
-	return center + Vector2(cos(angle) * radius, sin(angle) * radius * squash)
-
-
 func _tunnel_center_at(normalized_depth: float) -> Vector2:
 	var far_origin := Vector2(
 		sin(tunnel_time * 0.23) * 2.15 + sin(tunnel_time * 0.071) * 0.85,
@@ -1091,47 +972,8 @@ func _tunnel_center_at(normalized_depth: float) -> Vector2:
 	return far_origin + curve
 
 
-func _tunnel_shadow_projection(logical_pos: Vector2, visual_yaw: float) -> Dictionary:
-	var field_half_diagonal := Vector2(FIELD_W * 0.5, FIELD_H * 0.5).length()
-	var distance_t := clampf(logical_pos.length() / field_half_diagonal, 0.0, 1.0)
-	var depth_t := clampf(0.34 + pow(distance_t, 0.75) * 0.42, 0.18, 0.88)
-	var tunnel_center := _tunnel_center_at(depth_t)
-	var projected_pos := logical_pos
-	var radial := projected_pos - tunnel_center
-	var radial_t := clampf(radial.length() / field_half_diagonal, 0.0, 1.0)
-	var funnel_scale := lerpf(TUNNEL_SHADOW_CENTER_SCALE, TUNNEL_SHADOW_EDGE_SCALE, pow(radial_t, 0.72))
-	return {
-		"pos": projected_pos,
-		"yaw": visual_yaw,
-		"scale": Vector3(funnel_scale * lerpf(0.96, 1.08, distance_t), 1.0, funnel_scale * lerpf(1.02, 0.92, distance_t)),
-	}
-
-
-func _tunnel_shadow_transform(logical_pos: Vector2, visual_yaw: float, visual_scale: Vector3) -> Transform3D:
-	var projection := _tunnel_shadow_projection(logical_pos, visual_yaw)
-	var shadow_scale := visual_scale * 0.4
-	var projection_scale: Vector3 = projection["scale"]
-	var projected_pos: Vector2 = projection["pos"]
-	shadow_scale.x *= projection_scale.x
-	shadow_scale.z *= projection_scale.z
-	var basis := Basis(Vector3.UP, float(projection["yaw"])).scaled(shadow_scale)
-	return Transform3D(basis, _to_world(projected_pos, TUNNEL_SHADOW_HEIGHT - BACKGROUND_DEPTH_DROP))
-
-
-func _yaw_from_direction(direction: Vector2) -> float:
-	return -direction.angle() + PI * 0.5
-
-
 func _tunnel_depth(ring: int) -> float:
 	return fmod(float(ring) + tunnel_time * 2.45, float(TUNNEL_RING_COUNT))
-
-
-func _line_transform(a: Vector2, b: Vector2, width: float) -> Transform3D:
-	var mid := (a + b) * 0.5
-	var dir := b - a
-	var line_rotation := -dir.angle() + PI * 0.5
-	var line_basis := Basis(Vector3.UP, line_rotation) * Basis.from_scale(Vector3(width, width, maxf(0.01, dir.length())))
-	return Transform3D(line_basis, _to_world(mid, TUNNEL_VISUAL_HEIGHT))
 
 
 func _setup_player() -> void:
@@ -1150,8 +992,6 @@ func _spawn_player_shot(pos: Vector2, angle: float) -> void:
 # pieces map one by one like the original's per-sprite shadows. Only fading material alpha
 # is copied per frame (a few materials per burst), never per-piece transforms.
 func _add_effect_afterimage(source: Node3D) -> void:
-	if not AFTERIMAGE_ENABLED:
-		return
 	var live_materials := {}
 	_attach_effect_afterimages(source, live_materials)
 	if not live_materials.is_empty():
@@ -1162,19 +1002,26 @@ func _attach_effect_afterimages(node: Node, live_materials: Dictionary) -> void:
 	for child in node.get_children():
 		_attach_effect_afterimages(child, live_materials)
 	var mesh := node as MeshInstance3D
-	if mesh == null or mesh.mesh == null:
+	if mesh == null or mesh.mesh == null or mesh.name == AfterimagesUtil.NODE_NAME:
+		return
+	# A copy of a dying model brings its afterimages along.
+	var existing := mesh.get_node_or_null(AfterimagesUtil.NODE_NAME) as MeshInstance3D
+	if existing != null and ModelBakerUtil.is_baked(mesh):
 		return
 	var source_mat := mesh.material_override
-	var after_mat: Material
+	var after_mat: ShaderMaterial
 	if source_mat is BaseMaterial3D:
 		var key := source_mat.get_instance_id()
 		if not live_materials.has(key):
 			# Additive so thin debris reads as light on the tunnel instead of a dull dark tint.
-			live_materials[key] = [source_mat, _new_afterimage_material(AFTERIMAGE_ADD_SHADER, (source_mat as BaseMaterial3D).albedo_color)]
+			live_materials[key] = [source_mat, AfterimagesUtil.flat((source_mat as BaseMaterial3D).albedo_color, true)]
 		after_mat = live_materials[key][1]
 	else:
-		after_mat = _afterimage_material(source_mat)
-	node.add_child(_afterimage_clone(mesh.mesh, after_mat))
+		after_mat = AfterimagesUtil.flat_copy_of(source_mat)
+	if existing != null:
+		existing.material_override = after_mat
+	else:
+		mesh.add_child(AfterimagesUtil.copy_of(mesh.mesh, after_mat))
 
 
 func _update_effect_afterimages() -> void:
@@ -1184,47 +1031,20 @@ func _update_effect_afterimages() -> void:
 			effect_afterimages.remove_at(i)
 			continue
 		for pair in entry.materials:
-			var color: Color = (pair[0] as BaseMaterial3D).albedo_color
-			color.a *= AFTERIMAGE_ALPHA
-			(pair[1] as ShaderMaterial).set_shader_parameter("color", color)
+			AfterimagesUtil.set_flat_color(pair[1], (pair[0] as BaseMaterial3D).albedo_color)
 
 
-func _afterimage_clone(mesh: Mesh, material: Material) -> MeshInstance3D:
-	var clone := MeshInstance3D.new()
-	clone.name = "Afterimage"
-	clone.mesh = mesh
-	clone.material_override = material
-	clone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# The shader moves the copy toward the vanishing point, away from the source's bounds.
-	clone.extra_cull_margin = AFTERIMAGE_CULL_MARGIN
-	BackgroundDofUtil.assign_layer(clone, BackgroundDofUtil.AFTERIMAGE_LAYER)
-	return clone
+func _setup_player_afterimage() -> void:
+	player_afterimage = AfterimagesUtil.attach_to_model(player, player.pos)
 
 
-func _setup_player_shadow() -> void:
-	player_shadow = null
-	if not AFTERIMAGE_ENABLED:
-		return
-	var hit_preview := player.get_node_or_null("HitAxisPreview")
-	if hit_preview != null:
-		hit_preview.set_meta("skip_model_shadow", true)
-	player_shadow = Node3D.new()
-	player_shadow.name = "PlayerAfterimage"
-	_clone_shadow_children(player, player_shadow, null)
-	add_child(player_shadow)
+func _update_player_afterimage() -> void:
+	player_afterimage.set_visible(game_state.game_started and player.alive)
+	player_afterimage.set_origin(player.pos)
 
 
-func _update_player_shadow() -> void:
-	if player_shadow == null or not is_instance_valid(player_shadow):
-		return
-	player_shadow.visible = game_state.game_started and player.alive and player.visible
-	_sync_model_shadow(player_shadow)
-	player_shadow.transform = _afterimage_transform(player.pos, player.transform)
-
-
-func _set_player_shadow_visible(value: bool) -> void:
-	if player_shadow != null and is_instance_valid(player_shadow):
-		player_shadow.visible = value
+func _set_player_afterimage_visible(value: bool) -> void:
+	player_afterimage.set_visible(value)
 
 
 func _setup_aim_reticle() -> void:
@@ -1265,9 +1085,46 @@ func _setup_bullets() -> void:
 
 
 func _setup_enemy_visual_batches() -> void:
+	enemy_afterimage_material = AfterimagesUtil.baked()
 	enemy_visual_batch_root = Node3D.new()
 	enemy_visual_batch_root.name = "EnemyVisualBatches"
 	add_child(enemy_visual_batch_root)
+
+
+func _warm_up_shaders() -> void:
+	var warmup := ShaderWarmupUtil.new()
+	for shader: Shader in [
+		VisualMaterialsUtil.FLAT_TRANSPARENT_SHADER, VisualMaterialsUtil.EMISSIVE_OUTLINE_SHADER,
+		VisualMaterialsUtil.TRANSPARENT_OUTLINE_SHADER, VisualMaterialsUtil.FLAT_OVERLAY_SHADER,
+		ModelBakerUtil.BAKED_SHADER, BOSS_WIRE_SPHERE_SHADER,
+		BossTentacleUtil.FACE_SHADER, BossTentacleUtil.GLOW_SHADER, _boss_light_leak_shader(),
+	]:
+		warmup.add_single(_shader_material(shader))
+	for shader: Shader in [
+		VisualMaterialsUtil.FLAT_TRANSPARENT_SHADER, VisualMaterialsUtil.EMISSIVE_OUTLINE_SHADER,
+		VisualMaterialsUtil.TRANSPARENT_OUTLINE_SHADER, VisualMaterialsUtil.FLAT_SPINNING_SHADER,
+		VisualMaterialsUtil.FLAT_OVERLAY_SHADER, ModelBakerUtil.BAKED_SHADER, EnemyDebrisUtil.DEBRIS_SHADER,
+	]:
+		warmup.add_instanced(_shader_material(shader))
+	for shader: Shader in [AfterimagesUtil.MIX_SHADER, AfterimagesUtil.ADD_SHADER, AfterimagesUtil.BAKED_SHADER]:
+		warmup.add_single(_shader_material(shader), true)
+	for shader: Shader in [AfterimagesUtil.BAKED_SHADER, EnemyDebrisUtil.AFTERIMAGE_SHADER]:
+		warmup.add_instanced(_shader_material(shader), true)
+	# Debris of hits, breaks and explosions; the glowing extend effect; the boss's orb trails.
+	warm_materials = [
+		_transparent_material(Color(1.0, 1.0, 1.0, 0.5), 1.0),
+		_extend_effect_material(Color(1.0, 1.0, 1.0, 0.5), 1.0),
+		boss_gum_controller._trail_material(Color(1.0, 1.0, 1.0, 0.5), Color.WHITE, 1.0),
+	]
+	for material in warm_materials:
+		warmup.add_single(material)
+	add_child(warmup)
+
+
+func _shader_material(shader: Shader) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	return material
 
 
 func _setup_gum() -> void:
@@ -1502,7 +1359,7 @@ func _set_title_visible(value: bool) -> void:
 	player.visible = not value
 	gum_controller.visible = not value
 	aim_reticle.visible = not value
-	_set_player_shadow_visible(not value)
+	_set_player_afterimage_visible(not value)
 
 
 func _toggle_fullscreen() -> void:
@@ -1658,52 +1515,54 @@ func _setup_model_gallery() -> void:
 
 
 func _gameplay_gallery_builders() -> Dictionary:
-	var gum_model := (gum_controller.get_child(0) as Node3D).duplicate() as Node3D
-	var player_model := player.visual_model.duplicate() as Node3D
-	var player_capture_model := player.visual_model.duplicate() as Node3D
-	var gallery_zakom0_color: Color = ModelGalleryUtil.ZAKOM0_COLOR
-	var zakom0_model := _zako_m0_lattice_keep_model(gallery_zakom0_color)
-	var square_gun := _zako_m0_square_gun(gallery_zakom0_color.lightened(0.10))
-	square_gun.position = Vector3(-0.72, 0.30, 0.0)
-	var sniper_gun := _zako_m0_prism_sniper(gallery_zakom0_color)
-	sniper_gun.position = Vector3(0.55, 0.30, 0.0)
-	zakom0_model.add_child(square_gun)
-	zakom0_model.add_child(sniper_gun)
 	return {
-		"0:2": _gallery_model_builder(_zako0_dihedral_model(palette.zako0)),
-		"1:0": _gallery_model_builder(_zako1_thin_wedge_model(palette.zako1), ZAKO1_VISUAL_SCALE),
-		"2:2": _gallery_model_builder(_zako2_fan_blocks_model(palette.zako2)),
-		"3:1": _gallery_model_builder(bullet_manager._bullet0_rugby_spindle()),
-		"4:2": _gallery_model_builder(zakom0_model),
-		"5:2": _gallery_model_builder(bullet_manager._bullet1_low_prism()),
-		"6:2": _gallery_model_builder(_zako3_split_pod_model(palette.zako3, palette.zako3p)),
-		"7:1": _gallery_model_builder(_zako3p_low_wedge_model(palette.zako3p), ZAKO3P_VISUAL_SCALE),
-		"8:1": _gallery_model_builder(_zako4_diamond_battery_model(palette.zako4)),
-		"9:1": _gallery_model_builder(bullet_manager._bullet2_low_prism()),
-		"10:2": _gallery_model_builder(_zako5_armored_ray_model(palette.zako5), ZAKO5_VISUAL_SCALE),
-		"11:2": _gallery_model_builder(_zako_m1_ridged_crystal_model(palette.zakoM1)),
-		"12:2": _gallery_model_builder(_zako6_tilted_orbits_model(palette.zako6)),
-		"13:1": _gallery_model_builder(_zako7_deep_v_glider_model(palette.zako7), ZAKO7_VISUAL_SCALE),
-		"14:0": _gallery_model_builder(_zako7p_mini_crystal_model(palette.zako7p)),
-		"15:2": _gallery_model_builder(bullet_manager._bullet3_low_rail(BulletManagerUtil.ZAKO_LINE_BULLET_LENGTH)),
-		"16:1": _gallery_model_builder(bullet_manager._boss_b1_additive_rect(BulletManagerUtil.BOSS_B1_INITIAL_LENGTH)),
-		"17:1": _gallery_model_builder(_boss_core_caged_model(palette.boss_core), BOSS_CORE_VISUAL_SCALE),
-		"19:0": _gallery_model_builder(bullet_manager._player_shot_wireframe(palette.shot)),
-		"20:0": _gallery_model_builder(_mousetarget_reticle_model(palette.player_core)),
-		"21:0": _gallery_model_builder(gum_model),
-		"22:2": _gallery_model_builder(player_model),
-		"23:0": _gallery_model_builder(_boss_connection_ribbon_trial_model(0)),
-		"23:1": _gallery_model_builder(_boss_connection_ribbon_trial_model(1)),
-		"23:2": _gallery_model_builder(_boss_connection_ribbon_trial_model(2)),
-		"24:0": _gallery_model_builder(player_capture_model),
+		"0:2": _gallery_model_builder(_zako0_dihedral_model.bind(palette.zako0)),
+		"1:0": _gallery_model_builder(_zako1_thin_wedge_model.bind(palette.zako1), ZAKO1_VISUAL_SCALE),
+		"2:2": _gallery_model_builder(_zako2_fan_blocks_model.bind(palette.zako2)),
+		"3:1": _gallery_model_builder(bullet_manager._bullet0_rugby_spindle),
+		"4:2": _gallery_model_builder(_gallery_zako_m0_model),
+		"5:2": _gallery_model_builder(bullet_manager._bullet1_low_prism),
+		"6:2": _gallery_model_builder(_zako3_split_pod_model.bind(palette.zako3, palette.zako3p)),
+		"7:1": _gallery_model_builder(_zako3p_low_wedge_model.bind(palette.zako3p), ZAKO3P_VISUAL_SCALE),
+		"8:1": _gallery_model_builder(_zako4_diamond_battery_model.bind(palette.zako4)),
+		"9:1": _gallery_model_builder(bullet_manager._bullet2_low_prism),
+		"10:2": _gallery_model_builder(_zako5_armored_ray_model.bind(palette.zako5), ZAKO5_VISUAL_SCALE),
+		"11:2": _gallery_model_builder(_zako_m1_ridged_crystal_model.bind(palette.zakoM1)),
+		"12:2": _gallery_model_builder(_zako6_tilted_orbits_model.bind(palette.zako6)),
+		"13:1": _gallery_model_builder(_zako7_deep_v_glider_model.bind(palette.zako7), ZAKO7_VISUAL_SCALE),
+		"14:0": _gallery_model_builder(_zako7p_mini_crystal_model.bind(palette.zako7p)),
+		"15:2": _gallery_model_builder(bullet_manager._bullet3_low_rail.bind(BulletManagerUtil.ZAKO_LINE_BULLET_LENGTH)),
+		"16:1": _gallery_model_builder(bullet_manager._boss_b1_additive_rect.bind(BulletManagerUtil.BOSS_B1_INITIAL_LENGTH)),
+		"17:1": _gallery_model_builder(_boss_core_caged_model.bind(palette.boss_core), BOSS_CORE_VISUAL_SCALE),
+		"19:0": _gallery_model_builder(bullet_manager._player_shot_wireframe.bind(palette.shot)),
+		"20:0": _gallery_model_builder(_mousetarget_reticle_model.bind(palette.player_core)),
+		"21:0": _gallery_model_builder(gum_controller.build_orb_model),
+		"22:2": _gallery_model_builder(player.build_model),
+		"23:0": _gallery_model_builder(_boss_connection_ribbon_trial_model.bind(0)),
+		"23:1": _gallery_model_builder(_boss_connection_ribbon_trial_model.bind(1)),
+		"23:2": _gallery_model_builder(_boss_connection_ribbon_trial_model.bind(2)),
+		"24:0": _gallery_model_builder(player.build_model),
 	}
 
 
-func _gallery_model_builder(model: Node3D, visual_scale := 1.0) -> Callable:
-	model.position = Vector3.ZERO
-	model.rotation = Vector3.ZERO
-	model.scale = Vector3.ONE * visual_scale
+func _gallery_zako_m0_model() -> Node3D:
+	var color: Color = ModelGalleryUtil.ZAKOM0_COLOR
+	var model := _zako_m0_lattice_keep_model(color)
+	var square_gun := _zako_m0_square_gun(color.lightened(0.10))
+	square_gun.position = Vector3(-0.72, 0.30, 0.0)
+	model.add_child(square_gun)
+	var sniper_gun := _zako_m0_prism_sniper(color)
+	sniper_gun.position = Vector3(0.55, 0.30, 0.0)
+	model.add_child(sniper_gun)
+	return model
+
+
+func _gallery_model_builder(build: Callable, visual_scale := 1.0) -> Callable:
 	return func(root: Node3D) -> void:
+		var model: Node3D = build.call()
+		model.position = Vector3.ZERO
+		model.rotation = Vector3.ZERO
+		model.scale = Vector3.ONE * visual_scale
 		root.add_child(model)
 
 
@@ -1715,7 +1574,7 @@ func _set_gallery_active(value: bool) -> void:
 	player.visible = not value
 	gum_controller.visible = not value
 	aim_reticle.visible = not value
-	_set_player_shadow_visible(not value)
+	_set_player_afterimage_visible(not value)
 	_apply_gallery_background_visibility()
 
 
@@ -1817,7 +1676,7 @@ func _set_arcade_clear_visible(value: bool) -> void:
 		player.visible = true
 		gum_controller.visible = true
 		aim_reticle.visible = false
-		_set_player_shadow_visible(true)
+		_set_player_afterimage_visible(true)
 
 
 func _update_title() -> void:
@@ -2002,7 +1861,7 @@ func _update_arcade_clear_scene(delta: float) -> void:
 	player.update_motion(delta, FIELD_W, FIELD_H, FIELD_EDGE_MARGIN)
 	_refresh_gamepad_aim_anchor()
 	_update_player_spawn_effect(delta)
-	_update_player_shadow()
+	_update_player_afterimage()
 	_update_player_backfire(delta)
 	gum_controller.update_controller(delta, player.pos, player.angle, player.aim_pos, bullet_manager.bullets, enemies, bullet_manager.shape_for, _gamepad_gum_launch_bounds())
 	bullet_manager.update_bullets(delta, FIELD_W, FIELD_H, DESPAWN_MARGIN, false, _player_hit_axis(), enemies)
@@ -2088,7 +1947,7 @@ func _return_to_title() -> void:
 	_set_game_over_visible(false)
 	_set_arcade_clear_visible(false)
 	_set_title_visible(true)
-	_update_player_shadow()
+	_update_player_afterimage()
 	_update_aim_reticle(0.0)
 
 
@@ -2174,148 +2033,8 @@ func _update_enemies(delta: float) -> void:
 				boss_defeated = true
 			if enemy.get("core_just_unlocked", false):
 				_spawn_boss_core_unlock_effect(enemy.pos)
-		elif enemy.kind == "zako0":
-			var to_player: Vector2 = player.pos - enemy.pos
-			var desired: float = to_player.angle()
-			var previous_angle: float = enemy.angle
-			enemy.angle = lerp_angle(enemy.angle, desired, delta * 2.3)
-			enemy.pos += Vector2(cos(enemy.angle), sin(enemy.angle)) * delta * EnemyUtil.ZAKO0_SPEED
-			enemy.node.rotation.y = -enemy.angle - PI * 0.5
-			var turn_input := _normalized_turn_input(
-				previous_angle,
-				enemy.angle,
-				delta,
-				ZAKO0_VISUAL_FULL_BANK_TURN_RATE
-			)
-			_update_moving_visual(
-				enemy.node as Node3D,
-				enemy.get("visual_model") as Node3D,
-				Vector2.from_angle(enemy.angle),
-				turn_input,
-				delta,
-				ZAKO0_VISUAL_MAX_BANK,
-				ZAKO0_VISUAL_MAX_PITCH,
-				ZAKO0_VISUAL_RESPONSE
-			)
-		elif enemy.kind == "zako1":
-			var desired: float = (player.pos - enemy.pos).angle()
-			enemy.angle = lerp_angle(enemy.angle, desired, delta * 1.0)
-			enemy.pos += Vector2.from_angle(enemy.angle) * delta * EnemyUtil.ZAKO1_SPEED
-			enemy.node.rotation.y = -enemy.angle - PI * 0.5
-			var visual_model := enemy.get("visual_model") as Node3D
-			if visual_model != null:
-				_update_zako1_visual_roll(visual_model, delta)
-		elif enemy.kind == "zako2":
-			var previous_pos: Vector2 = enemy.pos
-			var to_player: Vector2 = player.pos - enemy.pos
-			var desired: float = to_player.angle()
-			enemy.pos += Vector2.from_angle(enemy.drift_angle) * delta * EnemyUtil.ZAKO2_SPEED
-			enemy.pos += Vector2.from_angle(desired) * delta * EnemyUtil.ZAKO2_HOMING_SPEED
-			var turn: float = (4.0 + 1.8 * sin(enemy.age * 6.0)) * enemy.rev
-			enemy.drift_angle += delta * turn
-			enemy.angle += delta * 6.0 * enemy.rev
-			var motion_angle: float = (enemy.pos - previous_pos).angle()
-			_update_enemy_motion_visual(
-				enemy, motion_angle, delta,
-				ZAKO2_VISUAL_MAX_BANK, ZAKO2_VISUAL_MAX_PITCH,
-				ZAKO2_VISUAL_RESPONSE, ZAKO2_VISUAL_FULL_BANK_TURN_RATE,
-				enemy.spin
-			)
-			if enemy.age > 0.8 and fmod(enemy.age + enemy.fire_offset, 1.05) < delta:
-				bullet_manager.spawn_hostile_bullet(enemy.pos, desired, BulletManagerUtil.BULLET0_SPEED, true, "circle")
-		elif enemy.kind == "zako4":
-			var previous_pos: Vector2 = enemy.pos
-			var turn: float = (2.0 + 2.0 * sin(enemy.age * 3.0)) * enemy.rev
-			enemy.drift_angle += delta * turn
-			enemy.angle += delta * 7.5 * enemy.rev
-			enemy.pos += Vector2.from_angle(enemy.drift_angle) * delta * EnemyUtil.ZAKO4_SPEED
-			var motion_angle: float = (enemy.pos - previous_pos).angle()
-			_update_enemy_motion_visual(
-				enemy, motion_angle, delta,
-				ZAKO4_VISUAL_MAX_BANK, ZAKO4_VISUAL_MAX_PITCH,
-				ZAKO4_VISUAL_RESPONSE, ZAKO4_VISUAL_FULL_BANK_TURN_RATE,
-				ZAKO4_VISUAL_SPIN_SPEED * enemy.rev
-			)
-			if enemy.age > 0.9 and fmod(enemy.age + enemy.fire_offset, 1.15) < delta:
-				for i in range(4):
-					var muzzle := _zako4_muzzle_pose(enemy, i)
-					bullet_manager.spawn_hostile_bullet(muzzle.pos, muzzle.angle, BulletManagerUtil.BULLET2_SPEED, true, "capsule")
-		elif enemy.kind == "zako3":
-			enemy.node.rotate_object_local(enemy.tumble_axis, delta * enemy.tumble_speed)
-			if enemy.age > 15.0:
-				enemy.life = 0
-		elif enemy.kind == "zako3p":
-			var desired: float = (player.pos - enemy.pos).angle()
-			enemy.angle = lerp_angle(enemy.angle, desired, delta * 3.0)
-			enemy.pos += Vector2.from_angle(enemy.angle) * delta * EnemyUtil.ZAKO3P_SPEED
-			_update_enemy_motion_visual(
-				enemy, enemy.angle, delta,
-				ZAKO3P_VISUAL_MAX_BANK, ZAKO3P_VISUAL_MAX_PITCH,
-				ZAKO3P_VISUAL_RESPONSE, ZAKO3P_VISUAL_FULL_BANK_TURN_RATE,
-				0.0, ZAKO3P_VISUAL_ROLL_SPEED * enemy.rev
-			)
-		elif enemy.kind == "zako5":
-			var movement_angle: float = enemy.angle
-			enemy.pos += Vector2.from_angle(movement_angle) * delta * EnemyUtil.ZAKO5_SPEED
-			_bounce_enemy_angle(enemy)
-			var desired: float = (player.pos - enemy.pos).angle()
-			enemy.angle = _turn_toward_angle(enemy.angle, desired, ZAKO5_TURN_RATE * delta)
-			_update_enemy_motion_visual(
-				enemy, enemy.angle, delta,
-				ZAKO5_VISUAL_MAX_BANK, ZAKO5_VISUAL_MAX_PITCH,
-				ZAKO5_VISUAL_RESPONSE, ZAKO5_VISUAL_FULL_BANK_TURN_RATE
-			)
-			if enemy.age > 0.6 and fmod(enemy.age + enemy.fire_offset, ZAKO5_LINE_BULLET_INTERVAL) < delta:
-				bullet_manager.spawn_hostile_bullet(enemy.pos, movement_angle, 0.0, true, "line", 2.0, ZAKO5_LINE_BULLET_LENGTH)
-		elif enemy.kind == "zako6":
-			enemy.drift_angle += delta * enemy.rev
-			enemy.angle += delta * 8.0 * enemy.rev
-			enemy.pos += Vector2.from_angle(enemy.drift_angle) * delta * EnemyUtil.ZAKO6_SPEED
-			_bounce_enemy_drift(enemy)
-			_update_enemy_motion_visual(
-				enemy, enemy.drift_angle, delta,
-				ZAKO6_VISUAL_MAX_BANK, ZAKO6_VISUAL_MAX_PITCH,
-				ZAKO6_VISUAL_RESPONSE, ZAKO6_VISUAL_FULL_BANK_TURN_RATE,
-				ZAKO6_VISUAL_SPIN_SPEED * enemy.rev
-			)
-		elif enemy.kind == "zako7":
-			enemy.angle += delta * enemy.rev * 1.4
-			enemy.pos += Vector2.from_angle(enemy.angle) * delta * EnemyUtil.ZAKO7_SPEED
-			_bounce_enemy_angle(enemy)
-			_update_enemy_motion_visual(
-				enemy, enemy.angle, delta,
-				ZAKO7_VISUAL_MAX_BANK, ZAKO7_VISUAL_MAX_PITCH,
-				ZAKO7_VISUAL_RESPONSE, ZAKO7_VISUAL_FULL_BANK_TURN_RATE
-			)
-		elif enemy.kind == "zako7p":
-			if enemy.chain_released:
-				var desired: float = (player.pos - enemy.pos).angle()
-				enemy.angle = lerp_angle(enemy.angle, desired, delta * 4.0)
-				enemy.pos += Vector2.from_angle(enemy.angle) * delta * EnemyUtil.ZAKO7P_SPEED
-			else:
-				_update_chain_segment(enemy, delta)
-			var max_bank := ZAKO7P_RELEASED_VISUAL_MAX_BANK if enemy.chain_released else ZAKO7P_CHAIN_VISUAL_MAX_BANK
-			var max_pitch := ZAKO7P_RELEASED_VISUAL_MAX_PITCH if enemy.chain_released else ZAKO7P_CHAIN_VISUAL_MAX_PITCH
-			var roll_speed := ZAKO7P_RELEASED_VISUAL_ROLL_SPEED if enemy.chain_released else ZAKO7P_CHAIN_VISUAL_ROLL_SPEED
-			_update_enemy_motion_visual(
-				enemy, enemy.angle, delta,
-				max_bank, max_pitch,
-				ZAKO7P_VISUAL_RESPONSE, ZAKO7P_VISUAL_FULL_BANK_TURN_RATE,
-				0.0, roll_speed * enemy.rev
-			)
-		elif enemy.kind == "zakoM0":
-			enemy.angle = lerp_angle(enemy.angle, (player.pos - enemy.pos).angle(), delta * 1.2)
-			enemy.node.rotation.y = -enemy.angle + PI * 0.5
-			_update_zako_m0_body_tilt(enemy)
-			_update_zako_m0_guns(enemy, delta)
-		elif enemy.kind == "zakoM1":
-			var desired: float = (player.pos - enemy.pos).angle()
-			enemy.angle = lerp_angle(enemy.angle, desired, delta * 2.0)
-			enemy.pos += Vector2.from_angle(enemy.angle) * delta * EnemyUtil.ZAKOM1_SPEED
-			enemy.node.rotation.y = -enemy.angle - PI * 0.5
-			var visual_model := enemy.get("visual_model") as Node3D
-			if visual_model != null:
-				_update_zako_m1_visual_roll(visual_model, delta)
+		else:
+			enemy_updaters[enemy.kind].call(enemy, delta)
 
 		_update_spawn_collision_state(enemy)
 		enemy.node.position = _to_world(enemy.pos, _enemy_visual_height(enemy.kind))
@@ -2342,25 +2061,195 @@ func _update_enemies(delta: float) -> void:
 		elif _enemy_stays_live(enemy):
 			live.append(enemy)
 		else:
-			var killed: bool = enemy.life <= 0
-			if killed:
-				_play_enemy_destroy_sfx(enemy)
-				if enemy.kind.begins_with("boss_turret"):
-					_spawn_enemy_destroy_effect(enemy.pos, palette.boss_core, enemy.radius, enemy.color, 0.20)
-				else:
-					_spawn_enemy_destroy_effect(enemy.pos, enemy.color, enemy.radius)
-			var death_action := EnemyUtil.death_action(enemy)
-			if death_action == EnemyUtil.DEATH_SPAWN_ZAKO3_PARTS:
-				call_deferred("_spawn_zako3_parts", enemy.pos, enemy.angle)
-			if death_action == EnemyUtil.DEATH_RELEASE_ZAKO7_CHAIN:
-				call_deferred("_release_zako7_chain", enemy.chain_id)
-			if killed:
-				var score_base: int = enemy.get("score_base", 0)
-				game_state.add_enemy_score(score_base)
-			_free_enemy_nodes(enemy)
+			_remove_enemy(enemy)
 	enemies = live
 	if boss_defeated:
 		_end_boss_mode()
+
+
+func _remove_enemy(enemy: Dictionary) -> void:
+	var killed: bool = enemy.life <= 0
+	if killed:
+		_play_enemy_destroy_sfx(enemy)
+		if enemy.kind.begins_with("boss_turret"):
+			_spawn_enemy_destroy_effect(enemy.pos, palette.boss_core, enemy.radius, enemy.color, 0.20)
+		else:
+			_spawn_enemy_destroy_effect(enemy.pos, enemy.color, enemy.radius)
+	var death_action := EnemyUtil.death_action(enemy)
+	if death_action == EnemyUtil.DEATH_SPAWN_ZAKO3_PARTS:
+		call_deferred("_spawn_zako3_parts", enemy.pos, enemy.angle)
+	if death_action == EnemyUtil.DEATH_RELEASE_ZAKO7_CHAIN:
+		call_deferred("_release_zako7_chain", enemy.chain_id)
+	if killed:
+		var score_base: int = enemy.get("score_base", 0)
+		game_state.add_enemy_score(score_base)
+	_free_enemy_nodes(enemy)
+
+
+func _update_zako0(enemy: Dictionary, delta: float) -> void:
+	var to_player: Vector2 = player.pos - enemy.pos
+	var desired: float = to_player.angle()
+	var previous_angle: float = enemy.angle
+	enemy.angle = lerp_angle(enemy.angle, desired, delta * 2.3)
+	enemy.pos += Vector2(cos(enemy.angle), sin(enemy.angle)) * delta * EnemyUtil.ZAKO0_SPEED
+	enemy.node.rotation.y = -enemy.angle - PI * 0.5
+	var turn_input := _normalized_turn_input(
+		previous_angle,
+		enemy.angle,
+		delta,
+		ZAKO0_VISUAL_FULL_BANK_TURN_RATE
+	)
+	_update_moving_visual(
+		enemy.node as Node3D,
+		enemy.get("visual_model") as Node3D,
+		Vector2.from_angle(enemy.angle),
+		turn_input,
+		delta,
+		ZAKO0_VISUAL_MAX_BANK,
+		ZAKO0_VISUAL_MAX_PITCH,
+		ZAKO0_VISUAL_RESPONSE
+	)
+
+
+func _update_zako1(enemy: Dictionary, delta: float) -> void:
+	var desired: float = (player.pos - enemy.pos).angle()
+	enemy.angle = lerp_angle(enemy.angle, desired, delta * 1.0)
+	enemy.pos += Vector2.from_angle(enemy.angle) * delta * EnemyUtil.ZAKO1_SPEED
+	enemy.node.rotation.y = -enemy.angle - PI * 0.5
+	var visual_model := enemy.get("visual_model") as Node3D
+	if visual_model != null:
+		_update_zako1_visual_roll(visual_model, delta)
+
+
+func _update_zako2(enemy: Dictionary, delta: float) -> void:
+	var previous_pos: Vector2 = enemy.pos
+	var to_player: Vector2 = player.pos - enemy.pos
+	var desired: float = to_player.angle()
+	enemy.pos += Vector2.from_angle(enemy.drift_angle) * delta * EnemyUtil.ZAKO2_SPEED
+	enemy.pos += Vector2.from_angle(desired) * delta * EnemyUtil.ZAKO2_HOMING_SPEED
+	var turn: float = (4.0 + 1.8 * sin(enemy.age * 6.0)) * enemy.rev
+	enemy.drift_angle += delta * turn
+	enemy.angle += delta * 6.0 * enemy.rev
+	var motion_angle: float = (enemy.pos - previous_pos).angle()
+	_update_enemy_motion_visual(
+		enemy, motion_angle, delta,
+		ZAKO2_VISUAL_MAX_BANK, ZAKO2_VISUAL_MAX_PITCH,
+		ZAKO2_VISUAL_RESPONSE, ZAKO2_VISUAL_FULL_BANK_TURN_RATE,
+		enemy.spin
+	)
+	if enemy.age > 0.8 and fmod(enemy.age + enemy.fire_offset, 1.05) < delta:
+		bullet_manager.spawn_hostile_bullet(enemy.pos, desired, BulletManagerUtil.BULLET0_SPEED, true, "circle")
+
+
+func _update_zako4(enemy: Dictionary, delta: float) -> void:
+	var previous_pos: Vector2 = enemy.pos
+	var turn: float = (2.0 + 2.0 * sin(enemy.age * 3.0)) * enemy.rev
+	enemy.drift_angle += delta * turn
+	enemy.angle += delta * 7.5 * enemy.rev
+	enemy.pos += Vector2.from_angle(enemy.drift_angle) * delta * EnemyUtil.ZAKO4_SPEED
+	var motion_angle: float = (enemy.pos - previous_pos).angle()
+	_update_enemy_motion_visual(
+		enemy, motion_angle, delta,
+		ZAKO4_VISUAL_MAX_BANK, ZAKO4_VISUAL_MAX_PITCH,
+		ZAKO4_VISUAL_RESPONSE, ZAKO4_VISUAL_FULL_BANK_TURN_RATE,
+		ZAKO4_VISUAL_SPIN_SPEED * enemy.rev
+	)
+	if enemy.age > 0.9 and fmod(enemy.age + enemy.fire_offset, 1.15) < delta:
+		for i in range(4):
+			var muzzle := _zako4_muzzle_pose(enemy, i)
+			bullet_manager.spawn_hostile_bullet(muzzle.pos, muzzle.angle, BulletManagerUtil.BULLET2_SPEED, true, "capsule")
+
+
+func _update_zako3(enemy: Dictionary, delta: float) -> void:
+	enemy.node.rotate_object_local(enemy.tumble_axis, delta * enemy.tumble_speed)
+	if enemy.age > 15.0:
+		enemy.life = 0
+
+
+func _update_zako3p(enemy: Dictionary, delta: float) -> void:
+	var desired: float = (player.pos - enemy.pos).angle()
+	enemy.angle = lerp_angle(enemy.angle, desired, delta * 3.0)
+	enemy.pos += Vector2.from_angle(enemy.angle) * delta * EnemyUtil.ZAKO3P_SPEED
+	_update_enemy_motion_visual(
+		enemy, enemy.angle, delta,
+		ZAKO3P_VISUAL_MAX_BANK, ZAKO3P_VISUAL_MAX_PITCH,
+		ZAKO3P_VISUAL_RESPONSE, ZAKO3P_VISUAL_FULL_BANK_TURN_RATE,
+		0.0, ZAKO3P_VISUAL_ROLL_SPEED * enemy.rev
+	)
+
+
+func _update_zako5(enemy: Dictionary, delta: float) -> void:
+	var movement_angle: float = enemy.angle
+	enemy.pos += Vector2.from_angle(movement_angle) * delta * EnemyUtil.ZAKO5_SPEED
+	_bounce_enemy_angle(enemy)
+	var desired: float = (player.pos - enemy.pos).angle()
+	enemy.angle = _turn_toward_angle(enemy.angle, desired, ZAKO5_TURN_RATE * delta)
+	_update_enemy_motion_visual(
+		enemy, enemy.angle, delta,
+		ZAKO5_VISUAL_MAX_BANK, ZAKO5_VISUAL_MAX_PITCH,
+		ZAKO5_VISUAL_RESPONSE, ZAKO5_VISUAL_FULL_BANK_TURN_RATE
+	)
+	if enemy.age > 0.6 and fmod(enemy.age + enemy.fire_offset, ZAKO5_LINE_BULLET_INTERVAL) < delta:
+		bullet_manager.spawn_hostile_bullet(enemy.pos, movement_angle, 0.0, true, "line", 2.0, ZAKO5_LINE_BULLET_LENGTH)
+
+
+func _update_zako6(enemy: Dictionary, delta: float) -> void:
+	enemy.drift_angle += delta * enemy.rev
+	enemy.angle += delta * 8.0 * enemy.rev
+	enemy.pos += Vector2.from_angle(enemy.drift_angle) * delta * EnemyUtil.ZAKO6_SPEED
+	_bounce_enemy_drift(enemy)
+	_update_enemy_motion_visual(
+		enemy, enemy.drift_angle, delta,
+		ZAKO6_VISUAL_MAX_BANK, ZAKO6_VISUAL_MAX_PITCH,
+		ZAKO6_VISUAL_RESPONSE, ZAKO6_VISUAL_FULL_BANK_TURN_RATE,
+		ZAKO6_VISUAL_SPIN_SPEED * enemy.rev
+	)
+
+
+func _update_zako7(enemy: Dictionary, delta: float) -> void:
+	enemy.angle += delta * enemy.rev * 1.4
+	enemy.pos += Vector2.from_angle(enemy.angle) * delta * EnemyUtil.ZAKO7_SPEED
+	_bounce_enemy_angle(enemy)
+	_update_enemy_motion_visual(
+		enemy, enemy.angle, delta,
+		ZAKO7_VISUAL_MAX_BANK, ZAKO7_VISUAL_MAX_PITCH,
+		ZAKO7_VISUAL_RESPONSE, ZAKO7_VISUAL_FULL_BANK_TURN_RATE
+	)
+
+
+func _update_zako7p(enemy: Dictionary, delta: float) -> void:
+	if enemy.chain_released:
+		var desired: float = (player.pos - enemy.pos).angle()
+		enemy.angle = lerp_angle(enemy.angle, desired, delta * 4.0)
+		enemy.pos += Vector2.from_angle(enemy.angle) * delta * EnemyUtil.ZAKO7P_SPEED
+	else:
+		_update_chain_segment(enemy, delta)
+	var max_bank := ZAKO7P_RELEASED_VISUAL_MAX_BANK if enemy.chain_released else ZAKO7P_CHAIN_VISUAL_MAX_BANK
+	var max_pitch := ZAKO7P_RELEASED_VISUAL_MAX_PITCH if enemy.chain_released else ZAKO7P_CHAIN_VISUAL_MAX_PITCH
+	var roll_speed := ZAKO7P_RELEASED_VISUAL_ROLL_SPEED if enemy.chain_released else ZAKO7P_CHAIN_VISUAL_ROLL_SPEED
+	_update_enemy_motion_visual(
+		enemy, enemy.angle, delta,
+		max_bank, max_pitch,
+		ZAKO7P_VISUAL_RESPONSE, ZAKO7P_VISUAL_FULL_BANK_TURN_RATE,
+		0.0, roll_speed * enemy.rev
+	)
+
+
+func _update_zako_m0(enemy: Dictionary, delta: float) -> void:
+	enemy.angle = lerp_angle(enemy.angle, (player.pos - enemy.pos).angle(), delta * 1.2)
+	enemy.node.rotation.y = -enemy.angle + PI * 0.5
+	_update_zako_m0_body_tilt(enemy)
+	_update_zako_m0_guns(enemy, delta)
+
+
+func _update_zako_m1(enemy: Dictionary, delta: float) -> void:
+	var desired: float = (player.pos - enemy.pos).angle()
+	enemy.angle = lerp_angle(enemy.angle, desired, delta * 2.0)
+	enemy.pos += Vector2.from_angle(enemy.angle) * delta * EnemyUtil.ZAKOM1_SPEED
+	enemy.node.rotation.y = -enemy.angle - PI * 0.5
+	var visual_model := enemy.get("visual_model") as Node3D
+	if visual_model != null:
+		_update_zako_m1_visual_roll(visual_model, delta)
 
 
 func _play_enemy_destroy_sfx(enemy: Dictionary) -> void:
@@ -2423,34 +2312,6 @@ func _update_hud() -> void:
 	)
 
 
-func _hud_text() -> String:
-	var gum_name: String = gum_controller.state_name()
-	var phase := "BOSS" if game_state.boss_mode else "RUSH"
-	var life_state: String = player.life_state_text()
-	var text := "%s  score %d  hi %d  rank %d  lives %d  %s\nGum %s %.0f%%  tension %.0f" % [
-		phase,
-		int(game_state.score),
-		int(game_state.hi_score),
-		game_state.arcade_rank,
-		max(0, game_state.player_lives),
-		life_state,
-		gum_name,
-		gum_controller.energy * 100.0,
-		game_state.tension,
-	]
-	if debug_collisions:
-		text += "\nstage %d  next boss %d  bullets %d  enemies %d  pressure %d  time %.0f%%\n%s" % [
-			game_state.music_stage,
-			game_state.next_arcade_boss_rank(),
-			bullet_manager.count(),
-			enemies.size(),
-			object_pressure,
-			game_time_scale * 100.0,
-			_debug_profile_summary(),
-		]
-	return text
-
-
 func _debug_profile_summary() -> String:
 	return debug_profile_text if not debug_profile_text.is_empty() else "visual meshes -  top -"
 
@@ -2491,8 +2352,7 @@ func _update_debug_profile(delta: float) -> void:
 	for kind in BATCHED_ENEMY_KINDS:
 		if int(kind_counts.get(kind, 0)) <= 0 or not enemy_visual_batches.has(kind):
 			continue
-		var batch := enemy_visual_batches[kind] as Dictionary
-		var batch_mesh_count := (batch.visual_entries as Array).size()
+		var batch_mesh_count := (enemy_visual_batches[kind] as MultiMeshBatchUtil).layers.size()
 		kind_meshes[kind] = int(kind_meshes.get(kind, 0)) + batch_mesh_count
 		total_meshes += batch_mesh_count
 
@@ -2571,11 +2431,15 @@ func _update_focus_reticle(delta: float) -> void:
 	# Nearest enemy or hostile bullet, in screen pixels so the alert radii match the frame.
 	var nearest := INF
 	if active:
+		var player_pos := player.pos
 		for enemy in enemies:
-			nearest = minf(nearest, ((enemy.pos - player.pos) * px_per_unit).length())
+			var offset: Vector2 = (enemy.pos - player_pos) * px_per_unit
+			nearest = minf(nearest, offset.length_squared())
 		for bullet in bullet_manager.bullets:
 			if bullet.hostile:
-				nearest = minf(nearest, ((bullet.pos - player.pos) * px_per_unit).length())
+				var offset: Vector2 = (bullet.pos - player_pos) * px_per_unit
+				nearest = minf(nearest, offset.length_squared())
+		nearest = sqrt(nearest)
 	focus_reticle.update_reticle(delta, sim_delta, screen_pos, active, bgm.beat_position(), motion, nearest)
 
 
@@ -2654,8 +2518,8 @@ func _spawn_enemy(kind: String, pos: Vector2) -> void:
 		visual_model = _attach_batched_enemy_visual(node, kind)
 	elif kind == "zakoM0":
 		visual_model = _attach_batched_enemy_visual(node, kind)
-		gun0 = _zako_m0_square_gun(color.lightened(0.10))
-		gun1 = _zako_m0_prism_sniper(palette.boss_turret)
+		gun0 = _baked_model("zakoM0-gun0", _zako_m0_square_gun.bind(color.lightened(0.10)), ["zako-gun0-square-visual"])
+		gun1 = _baked_model("zakoM0-gun1", _zako_m0_prism_sniper.bind(palette.boss_turret), ["zako-gun1-prism-sniper-visual"])
 		node.add_child(gun0)
 		node.add_child(gun1)
 	elif kind == "zakoM1":
@@ -2893,10 +2757,6 @@ func _replace_released_zako7p_visual(enemy: Dictionary) -> void:
 	enemy.visual_batch_kind = "zako3p"
 	enemy.visual_heading = enemy.angle
 	node.rotation.y = -enemy.angle - PI * 0.5
-	var old_shadow := enemy.get("shadow") as Node3D
-	if old_shadow != null and is_instance_valid(old_shadow):
-		old_shadow.queue_free()
-	enemy.shadow = null
 
 
 func _update_chain_segment(enemy: Dictionary, delta: float) -> void:
@@ -3106,10 +2966,10 @@ func _play_boss_entrance() -> void:
 				ring_index += 1
 		elif String(enemy.kind).begins_with("boss_turret"):
 			var reach_delay := BOSS_ENTRANCE_REACH_DELAY + turret_index * BOSS_ENTRANCE_TURRET_STAGGER
-			var line := enemy.get("connection_line") as Node3D
-			if line != null:
-				line.set_meta("connection_grow", 0.0)
-				tween.tween_method(_set_connection_grow.bind(line), 0.0, 1.0, BOSS_ENTRANCE_REACH_TIME).set_delay(reach_delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			var tentacle := enemy.get("tentacle") as BossTentacleUtil
+			if tentacle != null:
+				tentacle.grow = 0.0
+				tween.tween_method(_grow_tentacle.bind(tentacle), 0.0, 1.0, BOSS_ENTRANCE_REACH_TIME).set_delay(reach_delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 			node.scale = Vector3.ONE * 0.001
 			tween.tween_property(node, "scale", Vector3.ONE, BOSS_ENTRANCE_TURRET_TIME).set_delay(reach_delay + BOSS_ENTRANCE_REACH_TIME * 0.8).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 			turret_index += 1
@@ -3185,39 +3045,40 @@ func _award_remaining_boss_turret_scores() -> void:
 # tentacle from the core outward, then blows the turret. The enemy entry itself is gone.
 func _play_turret_remnant_collapse(enemy: Dictionary, order: int) -> void:
 	var node := enemy.get("node") as Node3D
-	var line := enemy.get("connection_line") as Node3D
+	var tentacle := enemy.get("tentacle") as BossTentacleUtil
 	var pos: Vector2 = enemy.pos
 	var radius: float = enemy.radius
 	var color: Color = enemy.color
 	var core_pos: Vector2 = boss.center
+	var afterimage := enemy.get("afterimage") as AfterimagesUtil.ModelAfterimage
+	if afterimage != null:
+		afterimage.set_visible(false)
 	enemy.node = null
-	enemy.connection_line = null
+	enemy.tentacle = null
 	var tween := create_tween()
 	tween.tween_interval(BOSS_DEFEAT_CRUMBLE_DELAY + float(order) * BOSS_DEFEAT_CRUMBLE_STAGGER)
-	if line != null and is_instance_valid(line):
-		tween.tween_method(_crumble_remnant_line.bind(line, core_pos, pos), 0.0, 1.0, BOSS_DEFEAT_CRUMBLE_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tween.tween_callback(_detonate_turret_remnant.bind(node, line, pos, radius, color))
+	if tentacle != null and is_instance_valid(tentacle):
+		tween.tween_method(_crumble_tentacle.bind(tentacle, core_pos, pos), 0.0, 1.0, BOSS_DEFEAT_CRUMBLE_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_callback(_detonate_turret_remnant.bind(node, tentacle, pos, radius, color))
 
 
-# Tween-bound nodes stay Variant: a typed parameter rejects a node freed mid-tween before
-# the is_instance_valid guard runs, and the tweener reports a conversion error every step.
-func _set_connection_grow(value: float, line: Variant) -> void:
-	if is_instance_valid(line):
-		line.set_meta("connection_grow", value)
+func _grow_tentacle(value: float, tentacle: Variant) -> void:
+	if is_instance_valid(tentacle):
+		tentacle.grow = value
 
 
-func _crumble_remnant_line(value: float, line: Variant, core_pos: Vector2, pos: Vector2) -> void:
-	if not is_instance_valid(line):
+func _crumble_tentacle(value: float, tentacle: Variant, core_pos: Vector2, pos: Vector2) -> void:
+	if not is_instance_valid(tentacle):
 		return
-	line.set_meta("connection_cut", value)
-	boss._update_connection_line(line, core_pos, pos, 1.0 / 60.0)
+	tentacle.cut = value
+	tentacle.update_shape(core_pos, pos, 1.0 / 60.0)
 
 
-func _detonate_turret_remnant(node: Variant, line: Variant, pos: Vector2, radius: float, color: Color) -> void:
+func _detonate_turret_remnant(node: Variant, tentacle: Variant, pos: Vector2, radius: float, color: Color) -> void:
 	sfx.play("bomb_m")
 	_spawn_enemy_destroy_effect(pos, palette.boss_core, radius, color, 0.20)
-	if is_instance_valid(line):
-		line.queue_free()
+	if is_instance_valid(tentacle):
+		tentacle.queue_free()
 	if is_instance_valid(node):
 		node.queue_free()
 
@@ -3237,76 +3098,25 @@ func _enemy_uses_visual_batch(kind: String) -> bool:
 	return kind in BATCHED_ENEMY_KINDS
 
 
-func _ensure_enemy_visual_batch(kind: String) -> Dictionary:
+func _ensure_enemy_visual_batch(kind: String) -> MultiMeshBatchUtil:
 	if enemy_visual_batches.has(kind):
 		return enemy_visual_batches[kind]
 	var template := _enemy_visual_batch_template(kind)
-	var visual_parts: Array[Dictionary] = []
-	_collect_enemy_visual_batch_parts(template, Transform3D.IDENTITY, visual_parts, true)
-	visual_parts = _merge_enemy_visual_batch_parts(visual_parts)
-	var batch := {
-		"visual_entries": _create_enemy_visual_batch_entries(kind, "Visual", visual_parts, null),
-		"shadow_entries": [],
-	}
-	if AFTERIMAGE_ENABLED:
-		_add_enemy_batch_afterimages(kind, visual_parts, batch.visual_entries)
-	enemy_visual_batches[kind] = batch
+	var batch := MultiMeshBatchUtil.new()
+	for mesh in ModelBakerUtil.batch_meshes(template):
+		var instance := batch.add_layer("%sBatch%d" % [kind, batch.layers.size()], mesh, ModelBakerUtil.shared_material())
+		enemy_visual_batch_root.add_child(instance)
+		# The afterimage draws the same MultiMesh again with a mapping shader, so it costs one
+		# extra draw and no per-enemy script work.
+		var afterimage := MultiMeshInstance3D.new()
+		afterimage.name = "%sAfterimage" % instance.name
+		afterimage.multimesh = instance.multimesh
+		afterimage.material_override = enemy_afterimage_material
+		AfterimagesUtil.prepare(afterimage)
+		enemy_visual_batch_root.add_child(afterimage)
 	template.free()
+	enemy_visual_batches[kind] = batch
 	return batch
-
-
-# Parts never move inside a batched model, so parts whose materials look the same (models
-# build a fresh material per part) and share the afterimage setting are baked into one mesh.
-# Every merged entry then draws at the enemy transform itself, streamed once per kind.
-func _merge_enemy_visual_batch_parts(parts: Array[Dictionary]) -> Array[Dictionary]:
-	var groups := {}
-	var order: Array = []
-	for part in parts:
-		var material: Material = part.material
-		if material == null:
-			order.append(part)
-			continue
-		var key := "%s:%s" % [_batch_material_key(material), part.skip_shadow]
-		if not groups.has(key):
-			groups[key] = []
-			order.append(key)
-		groups[key].append(part)
-	var merged: Array[Dictionary] = []
-	for entry in order:
-		if entry is Dictionary:
-			merged.append(entry)
-			continue
-		var group: Array = groups[entry]
-		var tool := SurfaceTool.new()
-		for part in group:
-			var mesh: Mesh = part.mesh
-			for surface in range(mesh.get_surface_count()):
-				tool.append_from(mesh, surface, part.transform)
-		merged.append({
-			"mesh": tool.commit(),
-			"material": group[0].material,
-			"transform": Transform3D.IDENTITY,
-			"skip_shadow": group[0].skip_shadow,
-		})
-	return merged
-
-
-func _batch_material_key(material: Material) -> String:
-	var shader_mat := material as ShaderMaterial
-	if shader_mat != null:
-		var values := [shader_mat.shader.get_instance_id(), shader_mat.render_priority]
-		for param in shader_mat.shader.get_shader_uniform_list():
-			values.append(shader_mat.get_shader_parameter(param.name))
-		return var_to_str(values)
-	var std_mat := material as StandardMaterial3D
-	if std_mat != null and std_mat.next_pass == null:
-		return var_to_str([
-			"std", std_mat.albedo_color, std_mat.transparency, std_mat.blend_mode, std_mat.cull_mode,
-			std_mat.shading_mode, std_mat.emission_enabled, std_mat.emission, std_mat.emission_energy_multiplier,
-			std_mat.roughness, std_mat.metallic, std_mat.render_priority, std_mat.no_depth_test,
-			std_mat.vertex_color_use_as_albedo, std_mat.depth_draw_mode,
-		])
-	return str(material.get_instance_id())
 
 
 func _enemy_visual_batch_template(kind: String) -> Node3D:
@@ -3338,151 +3148,22 @@ func _enemy_visual_batch_template(kind: String) -> Node3D:
 	return Node3D.new()
 
 
-# Afterimages draw the visual batch's own MultiMesh again with a mapping shader, so they cost
-# one extra draw per part and no per-enemy script work.
-func _add_enemy_batch_afterimages(kind: String, parts: Array[Dictionary], visual_entries: Array[Dictionary]) -> void:
-	for part_index in range(parts.size()):
-		var part := parts[part_index]
-		if bool(part.get("skip_shadow", false)):
-			continue
-		var source_material := _afterimage_material(part.material) as ShaderMaterial
-		if source_material == null:
-			continue
-		var material := source_material.duplicate() as ShaderMaterial
-		material.set_shader_parameter("local_inv", Projection((part.transform as Transform3D).affine_inverse()))
-		var instance := MultiMeshInstance3D.new()
-		instance.name = "%sAfterimageBatch%02d" % [kind, part_index]
-		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		instance.multimesh = visual_entries[part_index].multimesh
-		instance.material_override = material
-		instance.extra_cull_margin = AFTERIMAGE_CULL_MARGIN
-		BackgroundDofUtil.assign_layer(instance, BackgroundDofUtil.AFTERIMAGE_LAYER)
-		enemy_visual_batch_root.add_child(instance)
-
-
-func _enemy_shadow_plate_batch_part(kind: String) -> Dictionary:
-	return {
-		"mesh": _enemy_shadow_plate_mesh(kind),
-		"material": null,
-		"transform": Transform3D.IDENTITY,
-	}
-
-
-func _collect_enemy_visual_batch_parts(
-	node: Node,
-	parent_transform: Transform3D,
-	parts: Array[Dictionary],
-	include_shadowless: bool,
-	skip_shadow := false
-) -> void:
-	var node_3d := node as Node3D
-	var current_transform := parent_transform
-	if node_3d != null:
-		current_transform = parent_transform * node_3d.transform
-		skip_shadow = skip_shadow or bool(node_3d.get_meta("skip_model_shadow", false))
-		if not include_shadowless and skip_shadow:
-			return
-	var mesh_instance := node as MeshInstance3D
-	if mesh_instance != null and mesh_instance.mesh != null:
-		parts.append({
-			"mesh": mesh_instance.mesh,
-			"material": mesh_instance.material_override,
-			"transform": current_transform,
-			"skip_shadow": skip_shadow,
-		})
-	for child in node.get_children():
-		_collect_enemy_visual_batch_parts(child, current_transform, parts, include_shadowless, skip_shadow)
-
-
-func _create_enemy_visual_batch_entries(
-	kind: String,
-	role: String,
-	parts: Array[Dictionary],
-	override_material: Material
-) -> Array[Dictionary]:
-	var entries: Array[Dictionary] = []
-	for part_index in range(parts.size()):
-		var part := parts[part_index]
-		var instance := MultiMeshInstance3D.new()
-		instance.name = "%s%sBatch%02d" % [kind, role, part_index]
-		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		instance.material_override = override_material if override_material != null else part.material
-		var multimesh := MultiMesh.new()
-		multimesh.transform_format = MultiMesh.TRANSFORM_3D
-		multimesh.mesh = part.mesh
-		multimesh.instance_count = 0
-		instance.multimesh = multimesh
-		enemy_visual_batch_root.add_child(instance)
-		entries.append({
-			"multimesh": multimesh,
-			"stream": MultiMeshStreamUtil.new(instance),
-			"local_transform": part.transform,
-		})
-	return entries
-
-
 func _clear_enemy_visual_batches() -> void:
-	for batch in enemy_visual_batches.values():
-		for key in ["visual_entries", "shadow_entries"]:
-			for entry in batch[key]:
-				(entry.stream as MultiMeshStreamUtil).clear()
-		batch["drawn_count"] = 0
+	for batch: MultiMeshBatchUtil in enemy_visual_batches.values():
+		batch.clear()
 
 
 func _update_enemy_visual_batches() -> void:
-	for enemy in enemies:
-		if enemy.get("shadow") != null:
-			_update_enemy_shadow(enemy)
 	if enemy_visual_batches.is_empty():
 		return
-	var grouped := {}
-	for kind in enemy_visual_batches:
-		grouped[kind] = []
+	for batch: MultiMeshBatchUtil in enemy_visual_batches.values():
+		batch.begin()
 	for enemy in enemies:
-		var kind := String(enemy.get("visual_batch_kind", ""))
-		if kind == "":
-			continue
-		if not grouped.has(kind):
-			grouped[kind] = []
-		grouped[kind].append(enemy)
-	for kind in grouped:
-		var batch := _ensure_enemy_visual_batch(kind)
-		var batch_enemies: Array = grouped[kind]
-		# Kinds that are already empty on screen need no re-upload.
-		if batch_enemies.is_empty() and int(batch.get("drawn_count", 0)) == 0:
-			continue
-		_update_enemy_visual_batch_entries(batch.visual_entries, batch_enemies, false)
-		_update_enemy_visual_batch_entries(batch.shadow_entries, batch_enemies, true)
-		batch["drawn_count"] = batch_enemies.size()
-
-
-func _update_enemy_visual_batch_entries(entries: Array, batch_enemies: Array, shadow: bool) -> void:
-	if not shadow and _entries_share_transform(entries):
-		var lead := entries[0].stream as MultiMeshStreamUtil
-		lead.begin()
-		for enemy in batch_enemies:
-			lead.add(_enemy_batch_visual_transform(enemy))
-		lead.commit()
-		for i in range(1, entries.size()):
-			(entries[i].stream as MultiMeshStreamUtil).mirror(lead)
-		return
-	for entry in entries:
-		(entry.stream as MultiMeshStreamUtil).begin()
-	for enemy in batch_enemies:
-		var base_transform := _enemy_batch_shadow_transform(enemy) if shadow else _enemy_batch_visual_transform(enemy)
-		for entry in entries:
-			(entry.stream as MultiMeshStreamUtil).add(base_transform * (entry.local_transform as Transform3D))
-	for entry in entries:
-		(entry.stream as MultiMeshStreamUtil).commit()
-
-
-func _entries_share_transform(entries: Array) -> bool:
-	if entries.is_empty():
-		return false
-	for entry in entries:
-		if not (entry.local_transform as Transform3D).is_equal_approx(Transform3D.IDENTITY):
-			return false
-	return true
+		var kind: String = enemy.get("visual_batch_kind", "")
+		if kind != "":
+			_ensure_enemy_visual_batch(kind).lead.add(_enemy_batch_visual_transform(enemy))
+	for batch: MultiMeshBatchUtil in enemy_visual_batches.values():
+		batch.commit()
 
 
 func _enemy_batch_visual_transform(enemy: Dictionary) -> Transform3D:
@@ -3500,55 +3181,6 @@ func _enemy_batch_local_visual_transform(enemy: Dictionary) -> Transform3D:
 	if spin_model != null:
 		transform *= spin_model.transform
 	return transform
-
-
-func _enemy_batch_shadow_transform(enemy: Dictionary) -> Transform3D:
-	return _afterimage_transform(enemy.pos, _enemy_batch_visual_transform(enemy))
-
-
-func _afterimage_transform(logical_pos: Vector2, visual: Transform3D) -> Transform3D:
-	var pos := logical_pos.lerp(afterimage_vanish, AFTERIMAGE_PULL)
-	return Transform3D(visual.basis.scaled(Vector3.ONE * AFTERIMAGE_SCALE), _to_world(pos, TUNNEL_SHADOW_HEIGHT - BACKGROUND_DEPTH_DROP))
-
-
-# Copies the source's flat colour at reduced alpha into an afterimage shader. Mapped copies are
-# shrunk and pulled by the shader itself; unmapped ones are already placed by script.
-func _afterimage_material(source: Material, mapped := true) -> Material:
-	if source == null:
-		return null
-	var key := "%d:%s" % [source.get_instance_id(), mapped]
-	if _afterimage_materials.has(key):
-		return _afterimage_materials[key]
-	var color := Color.TRANSPARENT
-	var additive := false
-	var shader_mat := source as ShaderMaterial
-	if shader_mat != null:
-		for param in ["face_color", "line_color"]:
-			var value = shader_mat.get_shader_parameter(param)
-			if value is Color:
-				color = value
-		additive = shader_mat.shader == VisualMaterialsUtil.EMISSIVE_OUTLINE_SHADER
-	var std_mat := source as BaseMaterial3D
-	if std_mat != null:
-		color = std_mat.albedo_color
-		additive = std_mat.blend_mode == BaseMaterial3D.BLEND_MODE_ADD
-	var mat := _new_afterimage_material(AFTERIMAGE_ADD_SHADER if additive else AFTERIMAGE_MIX_SHADER, color)
-	if not mapped:
-		mat.set_shader_parameter("pull", 0.0)
-		mat.set_shader_parameter("shrink", 1.0)
-	_afterimage_materials[key] = mat
-	return mat
-
-
-func _new_afterimage_material(shader: Shader, color: Color) -> ShaderMaterial:
-	var mat := ShaderMaterial.new()
-	mat.shader = shader
-	color.a *= AFTERIMAGE_ALPHA
-	mat.set_shader_parameter("color", color)
-	mat.set_shader_parameter("pull", AFTERIMAGE_PULL)
-	mat.set_shader_parameter("shrink", AFTERIMAGE_SCALE)
-	mat.set_shader_parameter("height", TUNNEL_SHADOW_HEIGHT - BACKGROUND_DEPTH_DROP)
-	return mat
 
 
 func _clear_hostile_bullets() -> void:
@@ -3572,8 +3204,31 @@ func _spawn_boss_core() -> void:
 	enemy.rings_cw = node.find_children("boss-core-ring-cw*", "Node3D", true, false)
 	enemy.rings_ccw = node.find_children("boss-core-ring-ccw*", "Node3D", true, false)
 	enemy.gun_orbit = node.find_child("boss-core-gun-orbit", true, false)
-	enemy.shadow = _create_model_afterimage(node, "BossCoreAfterimage")
+	_bake_boss_core(node, enemy)
+	enemy.afterimage = AfterimagesUtil.attach_to_model(node, boss.center)
 	enemies.append(enemy)
+
+
+# Folds the core's faces and edges into one mesh per part that boss.gd moves. The energy shell
+# keeps its own material (it flashes) and the cage gets one whose lines flicker one by one.
+func _bake_boss_core(node: Node3D, enemy: Dictionary) -> void:
+	(enemy.energy_shell as Node3D).set_meta(ModelBakerUtil.META_KEEP, true)
+	var wire_sphere := enemy.wire_sphere as Node3D
+	var line_colors := PackedColorArray()
+	for line in wire_sphere.find_children("*", "MeshInstance3D", true, false):
+		line.set_meta(ModelBakerUtil.META_LINE_INDEX, line_colors.size())
+		line_colors.append(line.get_meta("base_line_color"))
+	var moving := [enemy.core_visual, wire_sphere, enemy.core_mark, enemy.core_heart]
+	moving.append_array(enemy.rings_cw)
+	moving.append_array(enemy.rings_ccw)
+	moving.append_array((enemy.gun_orbit as Node3D).get_children())
+	ModelBakerUtil.bake(node, moving)
+	var wire_material := ShaderMaterial.new()
+	wire_material.shader = BOSS_WIRE_SPHERE_SHADER
+	wire_material.set_shader_parameter("line_colors", line_colors)
+	ModelBakerUtil.set_baked_material(wire_sphere, wire_material)
+	enemy.wire_material = wire_material
+	enemy.wire_line_colors = line_colors
 
 
 func _boss_core_caged_model(color: Color) -> Node3D:
@@ -3872,7 +3527,11 @@ func _spawn_boss_turret(kind: String) -> void:
 	var color: Color = palette[kind]
 	var node := Node3D.new()
 	node.name = "%s-%s" % [kind, EnemyUtil.display_name(kind).to_snake_case()]
-	node.add_child(_boss_t_stepped_citadel_model(kind, color))
+	node.add_child(_baked_model(kind, _boss_t_stepped_citadel_model.bind(kind, color), BOSS_TURRET_MOVING_PARTS, {"boss-t-body-visual": {
+		"angle": BossUtil.TURRET_BODY_OUTWARD_TILT,
+		"cut": BOSS_TURRET_GUN_TOPS[kind] / BOSS_TURRET_VISUAL_SCALE,
+		"scale": BOSS_TURRET_VISUAL_SCALE * BOSS_TURRET_OVERALL_SCALE,
+	}}))
 	node.set_meta("turret_overall_scale", BOSS_TURRET_OVERALL_SCALE)
 	var occupied_positions: Array[Vector2] = []
 	for existing in enemies:
@@ -3882,13 +3541,16 @@ func _spawn_boss_turret(kind: String) -> void:
 	var offset := pos - boss.center
 	node.position = _to_world(pos, BOSS_TURRET_VISUAL_HEIGHT)
 	add_child(node)
-	var connection_line := _boss_connection_ribbon_runtime_model(boss.center, pos, enemies.size())
-	add_child(connection_line)
+	var tentacle := BossTentacleUtil.new()
+	tentacle.setup(enemies.size())
+	add_child(tentacle)
 	var enemy := EnemyUtil.create_boss_turret(kind, node, pos, color, BOSS_TURRET_LIFE, _boss_turret_radius(kind), offset)
 	enemy.collision_parts = _boss_turret_collision_parts(kind)
-	enemy.connection_line = connection_line
+	enemy.tentacle = tentacle
 	enemy.body_visual = node.find_child("boss-t-body-visual", true, false)
-	enemy.body_faces = _boss_t_body_faces(enemy.body_visual as Node3D)
+	# The body flashes and stutters with its own turret's damage.
+	enemy.body_material = ModelBakerUtil.new_material()
+	ModelBakerUtil.set_baked_material(enemy.body_visual, enemy.body_material)
 	enemy.tripod_base = node.find_child("boss-t-tripod-base", true, false)
 	enemy.slow_gun = node.find_child("boss-t-slow-gun", true, false)
 	enemy.slow_gun_visual = node.find_child("boss-t-slow-gun-cube", true, false)
@@ -3897,7 +3559,7 @@ func _spawn_boss_turret(kind: String) -> void:
 	enemy.direction_guns = node.find_children("boss-t2-direction-gun*", "Node3D", true, false)
 	enemy.emitters = node.find_children("boss-t3-emitter*", "Node3D", true, false)
 	enemy.muzzle_glints = node.find_children("boss-t-muzzle-glint", "MeshInstance3D", true, false)
-	enemy.shadow = _create_model_afterimage(node, "%sAfterimage" % kind)
+	enemy.afterimage = AfterimagesUtil.attach_to_model(node, pos)
 	_lock_spawn_collision(enemy)
 	enemies.append(enemy)
 
@@ -3932,12 +3594,20 @@ func _boss_turret_collision_parts(kind: String) -> Array[Dictionary]:
 	]
 
 
-func _boss_t_body_faces(root: Node3D) -> Array[Node]:
-	var faces: Array[Node] = []
-	for mesh_node in root.find_children("*", "MeshInstance3D", true, false):
-		if (mesh_node as MeshInstance3D).has_meta("base_alpha"):
-			faces.append(mesh_node)
-	return faces
+# Builds and bakes a model the first time its key is asked for; every later call is a cheap copy
+# that shares the baked meshes. `moving_parts` are the names of nodes that scripts animate.
+func _baked_model(key: String, builder: Callable, moving_parts: Array, leaning_parts := {}) -> Node3D:
+	if not _baked_templates.has(key):
+		var model := builder.call() as Node3D
+		var moving := []
+		for pattern in moving_parts:
+			moving.append_array(model.find_children(pattern, "Node3D", true, false))
+		var leaning := {}
+		for part_name in leaning_parts:
+			leaning[model.find_child(part_name, true, false)] = leaning_parts[part_name]
+		ModelBakerUtil.bake(model, moving, leaning)
+		_baked_templates[key] = model
+	return (_baked_templates[key] as Node3D).duplicate() as Node3D
 
 
 func _boss_t_stepped_citadel_model(kind: String, color: Color) -> Node3D:
@@ -4151,8 +3821,8 @@ func _boss_muzzle_glint(tip: Vector3) -> MeshInstance3D:
 	mesh.size = Vector3(BOSS_MUZZLE_GLINT_SIZE, 0.006, BOSS_MUZZLE_GLINT_SIZE)
 	glint.mesh = mesh
 	glint.position = tip
-	glint.rotation.y = PI * 0.25
-	glint.scale = Vector3.ZERO
+	# Turned and sized by the boss script; a zero scale would drop a rotation set here.
+	glint.visible = false
 	glint.material_override = VisualMaterialsUtil.outline(Color(1.0, 0.93, 0.70), 0.95, 2.6)
 	return glint
 
@@ -4269,33 +3939,6 @@ func _boss_connection_ribbon_trial_model(variant: int) -> Node3D:
 	return model
 
 
-func _boss_connection_ribbon_runtime_model(_start: Vector2, _finish: Vector2, seed: int) -> Node3D:
-	# A soft translucent cable; boss.gd reshapes it every frame and moves the pulses along it.
-	var root := Node3D.new()
-	root.name = "BossCoreConnection"
-	root.set_meta("connection_seed", seed)
-	var ribbon_color := Color(0.82, 0.96, 1.0)
-	var face := MeshInstance3D.new()
-	face.name = "BossCoreConnectionRibbonMain"
-	face.material_override = VisualMaterialsUtil.overlay_face(ribbon_color, 0.10, 0.45, 7)
-	root.add_child(face)
-	var rims := MeshInstance3D.new()
-	rims.name = "BossCoreConnectionRibbonHighlight"
-	rims.material_override = VisualMaterialsUtil.outline(ribbon_color, 0.30, 0.9)
-	root.add_child(rims)
-	var pulse_material := VisualMaterialsUtil.outline(Color(0.90, 1.0, 1.0), 0.90, 2.2)
-	for index in range(BOSS_CONNECTION_PULSES):
-		var pulse := MeshInstance3D.new()
-		pulse.name = "BossCoreConnectionPulse%d" % index
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3(0.11, 0.006, 0.11)
-		pulse.mesh = mesh
-		pulse.rotation.y = PI * 0.25
-		pulse.material_override = pulse_material
-		root.add_child(pulse)
-	return root
-
-
 func _boss_connection_trial_points(start: Vector3, finish: Vector3, variant: int) -> Array[Vector3]:
 	var points: Array[Vector3] = []
 	var normalized_variant := posmod(variant, 3)
@@ -4374,58 +4017,9 @@ func _boss_connection_ribbon_mesh(points: Array[Vector3], width: float, color: C
 
 
 func _spawn_enemy_destroy_effect(pos: Vector2, color: Color, radius: float, accent_color := Color.TRANSPARENT, accent_ratio := 0.0) -> void:
-	var burst := Node3D.new()
-	burst.name = "EnemyDestroyEffect"
-	burst.set_meta("effect_type", "enemy_destroy")
-	var size_factor := clampf(radius / 0.36, 0.75, 3.0)
-	var piece_count := clampi(4 + int(ceil(size_factor * 4.0)), 6, 18)
-	var shard_mat := _transparent_material(Color(color.r, color.g, color.b, clampf(0.38 + size_factor * 0.10, 0.42, 0.76)), 0.95 + size_factor * 0.22)
-	var plate_mat := _transparent_material(Color(color.r, color.g, color.b, clampf(0.30 + size_factor * 0.09, 0.34, 0.66)), 0.86 + size_factor * 0.18)
-	var accent_shard_mat := _transparent_material(Color(accent_color.r, accent_color.g, accent_color.b, 0.64), 1.16)
-	var accent_plate_mat := _transparent_material(Color(accent_color.r, accent_color.g, accent_color.b, 0.50), 1.02)
-	var accent_step := maxi(1, roundi(1.0 / accent_ratio)) if accent_ratio > 0.0 else 0
-	for i in range(piece_count):
-		var piece := MeshInstance3D.new()
-		var mesh := BoxMesh.new()
-		var is_plate := i % 2 == 0
-		var uses_accent := accent_step > 0 and i % accent_step == 0
-		piece.set_meta("destroy_palette", "accent" if uses_accent else "base")
-		if is_plate:
-			piece.name = "EnemyDestroyPlate"
-			piece.set_meta("destroy_piece", "plate")
-			var plate_size := randf_range(0.24, 0.42) * sqrt(size_factor)
-			mesh.size = Vector3(plate_size, 0.010, plate_size)
-			piece.material_override = accent_plate_mat if uses_accent else plate_mat
-		else:
-			piece.name = "EnemyDestroyShard"
-			piece.set_meta("destroy_piece", "shard")
-			var long_side := randf_range(0.24, 0.48) * size_factor
-			var short_side := randf_range(0.08, 0.16) * sqrt(size_factor)
-			mesh.size = Vector3(short_side, randf_range(0.025, 0.055), long_side)
-			piece.material_override = accent_shard_mat if uses_accent else shard_mat
-		piece.mesh = mesh
-		var angle := TAU * float(i) / float(piece_count) + randf_range(-0.22, 0.22)
-		var dir := Vector2.from_angle(angle)
-		piece.position = _to_world(dir * randf_range(0.04, 0.20) * size_factor, 0.36 + randf_range(-0.10, 0.14))
-		piece.rotation = Vector3(randf_range(-0.35, 0.35), angle + randf_range(-0.45, 0.45), randf_range(-0.30, 0.30))
-		burst.add_child(piece)
-		var target_distance := randf_range(1.10, 2.30) * size_factor
-		piece.set_meta("target_distance", target_distance)
-		var duration := randf_range(0.38, 0.62) * clampf(sqrt(size_factor), 0.85, 1.40)
-		var tween := create_tween()
-		tween.parallel().tween_property(piece, "position", _to_world(dir * target_distance, randf_range(0.16, 0.36)), duration)
-		tween.parallel().tween_property(piece, "rotation", piece.rotation + Vector3(randf_range(-2.2, 2.2), randf_range(1.6, 4.4), randf_range(-2.2, 2.2)), duration)
-		tween.parallel().tween_property(piece, "scale", Vector3(randf_range(0.45, 0.85), 0.18, randf_range(0.45, 0.85)), duration)
-	burst.position = _to_world(pos, 0.0)
-	add_child(burst)
-	_add_effect_afterimage(burst)
-	var fade := create_tween()
-	var fade_duration := 0.76 * clampf(sqrt(size_factor), 0.85, 1.45)
-	fade.parallel().tween_property(shard_mat, "albedo_color", Color(color.r, color.g, color.b, 0.0), fade_duration)
-	fade.parallel().tween_property(plate_mat, "albedo_color", Color(color.r, color.g, color.b, 0.0), fade_duration)
-	fade.parallel().tween_property(accent_shard_mat, "albedo_color", Color(accent_color.r, accent_color.g, accent_color.b, 0.0), fade_duration)
-	fade.parallel().tween_property(accent_plate_mat, "albedo_color", Color(accent_color.r, accent_color.g, accent_color.b, 0.0), fade_duration)
-	fade.tween_callback(burst.queue_free)
+	var debris := EnemyDebrisUtil.new()
+	debris.setup(pos, color, radius, accent_color, accent_ratio, effect_clock - get_process_delta_time())
+	add_child(debris)
 
 
 func _spawn_player_shot_hit_effect(pos: Vector2, color: Color, impact_direction := Vector2.RIGHT) -> Node3D:
@@ -4598,6 +4192,14 @@ func _boss_core_unlock_material(color: Color, emission: float) -> StandardMateri
 	return material
 
 
+# Every beam shares one shader, so only the first has to be compiled.
+func _boss_light_leak_shader() -> Shader:
+	if boss_light_leak_shader == null:
+		boss_light_leak_shader = Shader.new()
+		boss_light_leak_shader.code = BOSS_LIGHT_LEAK_SHADER_CODE
+	return boss_light_leak_shader
+
+
 func _boss_light_leak_band(length: float, width_scale: float) -> MeshInstance3D:
 	var vertices := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -4627,10 +4229,8 @@ func _boss_light_leak_band(length: float, width_scale: float) -> MeshInstance3D:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var shader := Shader.new()
-	shader.code = BOSS_LIGHT_LEAK_SHADER_CODE
 	var material := ShaderMaterial.new()
-	material.shader = shader
+	material.shader = _boss_light_leak_shader()
 	material.set_shader_parameter("beam_length", length)
 	material.set_shader_parameter("falloff_distance", BOSS_LIGHT_FALLOFF_DISTANCE)
 	var band := MeshInstance3D.new()
@@ -4848,13 +4448,15 @@ func _spawn_player_extend_effect(pos: Vector2) -> void:
 	var player_core_color: Color = palette.player_core
 	var wire_color: Color = player_core_color.lerp(Color(0.76, 1.0, 0.78), 0.42)
 	var wire_material := _extend_effect_material(Color(wire_color.r, wire_color.g, wire_color.b, 0.72), 2.10)
-	var wire_echo := Node3D.new()
+	var wire_echo := MeshInstance3D.new()
+	wire_echo.mesh = player.edges_mesh
+	wire_echo.material_override = wire_material
+	wire_echo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	wire_echo.name = "PlayerExtendWireEcho"
 	wire_echo.set_meta("extend_piece", "wire_echo")
 	wire_echo.position.y = 0.04
 	wire_echo.rotation = player.visual_model.rotation
 	effect.add_child(wire_echo)
-	_clone_player_wire_edges(player.visual_model, wire_echo, wire_material)
 
 	var plate_material := _extend_effect_material(Color(0.72, 1.0, 0.80, 0.28), 0.90)
 	for i in range(8):
@@ -4908,30 +4510,6 @@ func _extend_effect_material(color: Color, emission: float) -> StandardMaterial3
 	material.no_depth_test = true
 	material.render_priority = PLAYER_EXTEND_RENDER_PRIORITY
 	return material
-
-
-func _clone_player_wire_edges(source: Node, target: Node3D, material: Material) -> void:
-	for source_child in source.get_children():
-		var source_3d := source_child as Node3D
-		if source_3d == null:
-			continue
-		var source_mesh := source_child as MeshInstance3D
-		if source_mesh != null:
-			if source_mesh.mesh is BoxMesh:
-				var edge := MeshInstance3D.new()
-				edge.name = "PlayerExtendWireEdge"
-				edge.set_meta("extend_piece", "wire_edge")
-				edge.mesh = source_mesh.mesh
-				edge.transform = source_mesh.transform
-				edge.material_override = material
-				edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				target.add_child(edge)
-			continue
-		var branch := Node3D.new()
-		branch.name = "%sExtendClone" % source_child.name
-		branch.transform = source_3d.transform
-		target.add_child(branch)
-		_clone_player_wire_edges(source_child, branch, material)
 
 
 func _update_player_backfire(delta: float) -> void:
@@ -5001,19 +4579,6 @@ func _spawn_player_respawn_effect(pos: Vector2, duration := 0.46) -> void:
 	fade.tween_callback(respawn.queue_free)
 
 
-func _effect_line_mesh(a: Vector2, b: Vector2, width: float, material: Material) -> MeshInstance3D:
-	var mid := (a + b) * 0.5
-	var dir := b - a
-	var line := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(width, width, maxf(0.01, dir.length()))
-	line.mesh = mesh
-	line.position = Vector3(mid.x, 0.0, mid.y)
-	line.rotation.y = -dir.angle() + PI * 0.5
-	line.material_override = material
-	return line
-
-
 func _update_player_spawn_effect(delta: float) -> void:
 	player_spawn_effect_timer = maxf(0.0, player_spawn_effect_timer - delta)
 	var age := player_spawn_effect_length - player_spawn_effect_timer
@@ -5039,200 +4604,12 @@ func _set_node_alpha(node: Node, alpha: float) -> void:
 		_set_node_alpha(child, alpha)
 
 
-func _create_model_afterimage(source: Node3D, afterimage_name: String) -> Node3D:
-	if not AFTERIMAGE_ENABLED:
-		return null
-	var afterimage := Node3D.new()
-	afterimage.name = afterimage_name
-	_clone_shadow_children(source, afterimage, null)
-	add_child(afterimage)
-	return afterimage
-
-
-func _create_model_shadow(source: Node3D, shadow_name: String, alpha: float) -> Node3D:
-	var shadow := Node3D.new()
-	shadow.name = shadow_name
-	var shadow_material := _transparent_material(Color(0.0, 0.0, 0.0, alpha), 0.10)
-	_clone_shadow_children(source, shadow, shadow_material)
-	add_child(shadow)
-	return shadow
-
-
-func _create_enemy_plate_shadow(kind: String, shadow_name: String, alpha: float) -> MeshInstance3D:
-	var shadow := MeshInstance3D.new()
-	shadow.name = shadow_name
-	shadow.set_meta("enemy_plate_shadow", true)
-	shadow.mesh = _enemy_shadow_plate_mesh(kind)
-	shadow.material_override = _enemy_shadow_material(alpha)
-	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(shadow)
-	return shadow
-
-
-func _create_player_plate_shadow() -> MeshInstance3D:
-	var shadow := MeshInstance3D.new()
-	shadow.name = "PlayerShadow"
-	shadow.set_meta("player_plate_shadow", true)
-	shadow.mesh = _player_shadow_plate_mesh()
-	shadow.material_override = _enemy_shadow_material(PLAYER_PLATE_SHADOW_ALPHA)
-	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(shadow)
-	return shadow
-
-
-func _enemy_shadow_material(alpha: float) -> StandardMaterial3D:
-	var color := SOFT_SHADOW_TINT
-	color.a = alpha
-	var mat := _transparent_material(color, 0.04)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.vertex_color_use_as_albedo = true
-	return mat
-
-
-func _enemy_shadow_plate_mesh(kind: String) -> Mesh:
-	var radius := EnemyUtil.zako_radius(kind)
-	var shape := _enemy_shadow_shape(kind)
-	if shape == "triangle":
-		return _soft_flat_polygon_mesh([
-			Vector2(0.0, -radius * 1.45),
-			Vector2(-radius * 0.92, radius * 0.72),
-			Vector2(radius * 0.92, radius * 0.72),
-		])
-	if shape == "diamond":
-		return _soft_flat_polygon_mesh([
-			Vector2(0.0, -radius * 1.08),
-			Vector2(radius * 1.08, 0.0),
-			Vector2(0.0, radius * 1.08),
-			Vector2(-radius * 1.08, 0.0),
-		])
-	var points: Array[Vector2] = []
-	var segments := 12
-	for i in range(segments):
-		var angle := TAU * float(i) / float(segments)
-		points.append(Vector2(cos(angle) * radius * 1.05, sin(angle) * radius * 0.82))
-	return _soft_flat_polygon_mesh(points)
-
-
-func _player_shadow_plate_mesh() -> Mesh:
-	return _soft_flat_polygon_mesh([
-		Vector2(0.0, -1.18),
-		Vector2(0.72, -0.42),
-		Vector2(0.64, 0.54),
-		Vector2(0.0, 0.86),
-		Vector2(-0.64, 0.54),
-		Vector2(-0.72, -0.42),
-	])
-
-
-func _enemy_shadow_shape(kind: String) -> String:
-	if kind in ["zako0", "zako3p", "zako5", "zako7", "zako7p"]:
-		return "triangle"
-	if kind in ["zako1", "zako4", "zakoM0", "zakoM1"]:
-		return "diamond"
-	return "round"
-
-
-func _soft_flat_polygon_mesh(points: Array[Vector2]) -> ArrayMesh:
-	var vertices := PackedVector3Array()
-	var colors := PackedColorArray()
-	var indices := PackedInt32Array()
-	var feather := SOFT_SHADOW_FEATHER
-	vertices.append(Vector3.ZERO)
-	colors.append(Color(1.0, 1.0, 1.0, SOFT_SHADOW_CENTER_ALPHA))
-	for point in points:
-		vertices.append(Vector3(point.x, 0.0, point.y))
-		colors.append(Color(1.0, 1.0, 1.0, SOFT_SHADOW_INNER_ALPHA))
-	for point in points:
-		vertices.append(Vector3(point.x * feather, 0.0, point.y * feather))
-		colors.append(Color(1.0, 1.0, 1.0, 0.0))
-	for i in range(points.size()):
-		indices.append_array([0, i + 1, 1 + ((i + 1) % points.size())])
-		var inner_a := i + 1
-		var inner_b := 1 + ((i + 1) % points.size())
-		var outer_a := points.size() + i + 1
-		var outer_b := points.size() + 1 + ((i + 1) % points.size())
-		indices.append_array([inner_a, outer_a, inner_b, inner_b, outer_a, outer_b])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
-
-
-# A null shadow_material clones each part as a translucent afterimage on the background layer.
-func _clone_shadow_children(source: Node, target: Node, shadow_material: Material) -> void:
-	for child in source.get_children():
-		var child_3d := child as Node3D
-		if child_3d == null:
-			continue
-		if bool(child_3d.get_meta("skip_model_shadow", false)):
-			continue
-		var clone: Node3D
-		var child_mesh := child as MeshInstance3D
-		if child_mesh != null:
-			var mesh_clone := MeshInstance3D.new()
-			mesh_clone.mesh = child_mesh.mesh
-			mesh_clone.material_override = shadow_material
-			if shadow_material == null:
-				# Placed by script each frame, so its shader only flattens it onto the tunnel.
-				mesh_clone.material_override = _afterimage_material(child_mesh.material_override, false)
-				BackgroundDofUtil.assign_layer(mesh_clone, BackgroundDofUtil.AFTERIMAGE_LAYER)
-			mesh_clone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			clone = mesh_clone
-		else:
-			clone = Node3D.new()
-		clone.name = "%sShadow" % child.name
-		clone.transform = child_3d.transform
-		clone.visible = child_3d.visible
-		clone.set_meta("shadow_source_instance_id", child_3d.get_instance_id())
-		target.add_child(clone)
-		_clone_shadow_children(child, clone, shadow_material)
-
-
-func _sync_model_shadow(shadow: Node3D) -> void:
-	for clone_node in shadow.get_children():
-		var clone := clone_node as Node3D
-		if clone == null:
-			continue
-		var source_id := int(clone.get_meta("shadow_source_instance_id", 0))
-		if source_id != 0:
-			var source := instance_from_id(source_id) as Node3D
-			if source != null and is_instance_valid(source):
-				clone.transform = source.transform
-				clone.visible = source.visible
-				var source_mesh := source as MeshInstance3D
-				if source_mesh != null:
-					(clone as MeshInstance3D).mesh = source_mesh.mesh
-		_sync_model_shadow(clone)
-
-
-func _update_enemy_shadow(enemy: Dictionary) -> void:
-	var shadow: Node3D = enemy.get("shadow", null)
-	if shadow == null or not is_instance_valid(shadow):
-		return
-	if not bool(shadow.get_meta("enemy_plate_shadow", false)):
-		_sync_model_shadow(shadow)
-	shadow.visible = (enemy.node as Node3D).visible
-	shadow.transform = _afterimage_transform(enemy.pos, enemy.node.transform)
-
-
 func _free_enemy_nodes(enemy: Dictionary) -> void:
 	if is_instance_valid(enemy.node):
 		enemy.node.queue_free()
-	var connection_line: Node = enemy.get("connection_line", null)
-	if connection_line != null and is_instance_valid(connection_line):
-		connection_line.queue_free()
-	var shadow: Node = enemy.get("shadow", null)
-	if shadow != null and is_instance_valid(shadow):
-		shadow.queue_free()
-
-
-func _is_player_hit_by_circle(pos: Vector2, radius: float) -> bool:
-	var axis := _player_hit_axis()
-	return CollisionUtil.circle_overlaps_capsule(pos, radius, axis[0], axis[1], PlayerUtil.HIT_RADIUS)
+	var tentacle: Node = enemy.get("tentacle", null)
+	if tentacle != null and is_instance_valid(tentacle):
+		tentacle.queue_free()
 
 
 func _is_player_hit_by_enemy(enemy: Dictionary) -> bool:
@@ -5283,17 +4660,6 @@ func _update_boss_gum_attack(delta: float, player_can_be_hit: bool) -> void:
 		_kill_player()
 
 
-func _triangle_mesh(width: float, length: float, color: Color) -> MeshInstance3D:
-	var verts := PackedVector3Array([
-		Vector3(0.0, 0.22, -length * 0.50),
-		Vector3(-width * 0.50, 0.0, length * 0.45),
-		Vector3(width * 0.50, 0.0, length * 0.45),
-		Vector3(0.0, -0.10, length * 0.10),
-	])
-	var indices := PackedInt32Array([0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2])
-	return _array_mesh(verts, indices, _material(color, color, 0.9))
-
-
 func _zako0_dihedral_model(color: Color) -> Node3D:
 	var model := Node3D.new()
 	model.name = "glider-zako0"
@@ -5339,18 +4705,6 @@ func _faint_glow_edge_width(a: Vector3, b: Vector3, color: Color, width: float, 
 	edge.position = (a + b) * 0.5
 	edge.quaternion = Quaternion(Vector3.FORWARD, direction.normalized())
 	edge.material_override = VisualMaterialsUtil.outline(color, alpha, emission)
-	return edge
-
-
-func _edge_mesh_with_material(a: Vector3, b: Vector3, width: float, material: Material) -> MeshInstance3D:
-	var direction := b - a
-	var edge := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(width, width, direction.length())
-	edge.mesh = mesh
-	edge.position = (a + b) * 0.5
-	edge.quaternion = Quaternion(Vector3.FORWARD, direction.normalized())
-	edge.material_override = material
 	return edge
 
 
@@ -6225,17 +5579,6 @@ func _mousetarget_corner_markers(root: Node) -> Array[Node3D]:
 	for child in root.get_children():
 		markers.append_array(_mousetarget_corner_markers(child))
 	return markers
-
-
-func _cross_mesh(length: float, width: float, color: Color) -> Node3D:
-	var cross := Node3D.new()
-	var horizontal := _line_mesh(Vector2(-length * 0.5, 0.0), Vector2(length * 0.5, 0.0), width, color)
-	var vertical := _line_mesh(Vector2(0.0, -length * 0.5), Vector2(0.0, length * 0.5), width, color)
-	horizontal.position.y = 0.18
-	vertical.position.y = 0.18
-	cross.add_child(horizontal)
-	cross.add_child(vertical)
-	return cross
 
 
 func _small_sphere_mesh(radius: float, color: Color, energy: float) -> MeshInstance3D:

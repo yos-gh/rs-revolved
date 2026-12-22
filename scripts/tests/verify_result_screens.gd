@@ -35,9 +35,9 @@ func _init() -> void:
 	main._update_enemy_visual_batches()
 	var spawned_zako4: Dictionary = main.enemies.back()
 	var zako4_pos_before: Vector2 = spawned_zako4.pos
-	var zako4_batch := main.enemy_visual_batches["zako4"] as Dictionary
-	var zako4_visual_entries := zako4_batch.visual_entries as Array
-	var zako4_multimesh := zako4_visual_entries[0].multimesh as MultiMesh
+	var zako4_multimesh := main.enemy_visual_batches["zako4"].lead.multimesh as MultiMesh
+	# Skip the calm at the start of a run so the spawner is already counting.
+	main.spawner.set_delay(0.0)
 	var spawn_frames_before := main.spawner.generator_counter
 	for i in range(10):
 		main._process(1.0 / 60.0)
@@ -76,7 +76,6 @@ func _init() -> void:
 	assert(main.player.visible)
 	assert(main.gum_controller.visible)
 	assert(not main.aim_reticle.visible)
-	assert(main.player_shadow == null)
 	assert(main.bullet_manager.count() == 1)
 	assert(main.enemies.is_empty())
 	var clear_spawn_frames := main.spawner.generator_counter

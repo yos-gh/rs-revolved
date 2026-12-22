@@ -115,17 +115,22 @@ void fragment() {
 	float ca = amt * (0.0025 + 0.006 * edge + 0.004 * beat_env) + slice_on * shift_mask * 0.004 * (1.0 + burst) + tunnel_edge * 0.016;
 	vec2 rel = uv - focus_uv;
 	vec3 col = vec3(0.0);
-	float wsum = 0.0;
-	for (int i = 0; i < ZOOM_TAPS; i++) {
-		float t = float(i) / float(ZOOM_TAPS - 1);
-		float w = 1.0 - t * 0.75;
-		float s = 1.0 - blur * t;
-		col.r += texture(screen_tex, focus_uv + rel * (s + ca)).r * w;
-		col.g += texture(screen_tex, focus_uv + rel * s).g * w;
-		col.b += texture(screen_tex, focus_uv + rel * (s - ca)).b * w;
-		wsum += w;
+	if (blur + abs(ca) <= 0.0) {
+		// The clear circle around the ship: nothing to blur, so one sample does.
+		col = texture(screen_tex, uv).rgb;
+	} else {
+		float wsum = 0.0;
+		for (int i = 0; i < ZOOM_TAPS; i++) {
+			float t = float(i) / float(ZOOM_TAPS - 1);
+			float w = 1.0 - t * 0.75;
+			float s = 1.0 - blur * t;
+			col.r += texture(screen_tex, focus_uv + rel * (s + ca)).r * w;
+			col.g += texture(screen_tex, focus_uv + rel * s).g * w;
+			col.b += texture(screen_tex, focus_uv + rel * (s - ca)).b * w;
+			wsum += w;
+		}
+		col /= wsum;
 	}
-	col /= wsum;
 
 	// Grading: pull the periphery toward a cold duotone while keeping value contrast.
 	float lum = dot(col, LUMA);

@@ -14,8 +14,22 @@ uniform float near_blur_px = 0.7;
 uniform float px_scale = 1.0;
 uniform float far_fade = 0.10;
 
-const int TAPS = 12;
-const float GOLDEN_ANGLE = 2.39996323;
+// Gaussian-weighted Vogel disc: point i of n sits at radius t = sqrt(i / n), turned by i golden
+// angles, with weight exp(-2.2 t^2). xy = offset, z = weight; all weights and CENTRE_WEIGHT sum to 1.
+const float CENTRE_WEIGHT = 0.19935426;
+const vec3 TAPS[11] = {
+	vec3(-0.22232508, 0.20366799, 0.16321746),
+	vec3(0.03727845, -0.42476876, 0.13363115),
+	vec3(0.31774683, 0.41444448, 0.10940794),
+	vec3(-0.59380457, -0.10503567, 0.08957564),
+	vec3(0.56885970, -0.36186198, 0.07333833),
+	vec3(-0.19173049, 0.71322785, 0.06004435),
+	vec3(-0.36767661, -0.70793894, 0.04916015),
+	vec3(0.80105589, 0.29254433, 0.04024893),
+	vec3(-0.83610202, 0.34513076, 0.03295304),
+	vec3(0.40412130, -0.86358374, 0.02697966),
+	vec3(0.29928386, 0.95416412, 0.02208908)
+};
 
 varying vec2 world_xz;
 
@@ -30,19 +44,14 @@ void fragment() {
 	float radius = mix(far_blur_px, near_blur_px, smoothstep(0.0, 0.75, depth)) * px_scale;
 	vec2 texel = 1.0 / vec2(textureSize(bg_tex, 0));
 
-	// Gaussian-weighted Vogel disc: the centre dominates so each wire keeps a sharp core
-	// and only gains a soft halo. The viewport is cleared to transparent black, so colour
-	// is premultiplied and can be averaged directly.
-	vec4 acc = texture(bg_tex, SCREEN_UV);
-	float wsum = 1.0;
-	for (int i = 1; i < TAPS; i++) {
-		float t = sqrt(float(i) / float(TAPS - 1));
-		float a = float(i) * GOLDEN_ANGLE;
-		float w = exp(-t * t * 2.2);
-		acc += texture(bg_tex, SCREEN_UV + vec2(cos(a), sin(a)) * t * radius * texel) * w;
-		wsum += w;
+	// The centre dominates so each wire keeps a sharp core and only gains a soft halo. The
+	// viewport is cleared to transparent black, so colour is premultiplied and can be averaged
+	// directly.
+	vec4 acc = texture(bg_tex, SCREEN_UV) * CENTRE_WEIGHT;
+	vec2 reach = radius * texel;
+	for (int i = 0; i < TAPS.length(); i++) {
+		acc += texture(bg_tex, SCREEN_UV + TAPS[i].xy * reach) * TAPS[i].z;
 	}
-	acc /= wsum;
 
 	ALBEDO = acc.rgb / max(acc.a, 1e-4);
 	ALPHA = acc.a * (1.0 - far_fade * (1.0 - depth));

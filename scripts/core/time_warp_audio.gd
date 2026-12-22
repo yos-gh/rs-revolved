@@ -11,6 +11,13 @@ const MAX_DELAY_FEEDBACK_DB := -26.0
 const MAX_REVERB_WET := 0.22
 const MAX_NOISE_VOLUME_DB := -32.0
 const SILENT_DB := -60.0
+const NOISE_MIX_RATE := 24000
+const NOISE_LOOP_SECONDS := 2.0
+const NOISE_SMOOTHING := 0.0494
+const NOISE_SETTLE_FRAMES := 400
+# The echo and the reverb are the costly effects; at rest they add nothing audible.
+const DELAY_INDEX := 1
+const REVERB_INDEX := 2
 
 var intensity := 0.0
 var low_pass: AudioEffectLowPassFilter
@@ -18,10 +25,6 @@ var delay: AudioEffectDelay
 var reverb: AudioEffectReverb
 var limiter: AudioEffectHardLimiter
 var noise_player: AudioStreamPlayer
-var noise_playback: AudioStreamGeneratorPlayback
-var _noise_seed := 0x13579BDF
-var _noise_left := 0.0
-var _noise_right := 0.0
 
 
 static func ensure_bus() -> int:
@@ -88,58 +91,76 @@ func setup() -> void:
 	limiter = AudioServer.get_bus_effect(bus_index, 3) as AudioEffectHardLimiter
 
 	if _is_web_runtime():
-		update_effect(0.0)
+		_apply_intensity()
 		return
 
-	var generator := AudioStreamGenerator.new()
-	generator.mix_rate = 48000.0
-	generator.buffer_length = 0.35
 	noise_player = AudioStreamPlayer.new()
 	noise_player.name = "SubmergedNoise"
-	noise_player.stream = generator
+	noise_player.stream = _noise_loop()
 	noise_player.bus = BUS_NAME
 	noise_player.volume_db = SILENT_DB
 	add_child(noise_player)
 	noise_player.play()
-	noise_playback = noise_player.get_stream_playback() as AudioStreamGeneratorPlayback
-	update_effect(0.0)
+	_apply_intensity()
 
 
 func _exit_tree() -> void:
 	if is_instance_valid(noise_player):
 		noise_player.stop()
-	noise_playback = null
 
 
 func update_effect(value: float) -> void:
-	intensity = clampf(value, 0.0, 1.0)
-	var shaped := intensity
-	low_pass.cutoff_hz = exp(lerpf(log(NORMAL_CUTOFF_HZ), log(SUBMERGED_CUTOFF_HZ), shaped))
-	low_pass.resonance = lerpf(0.18, 0.42, shaped)
-	delay.tap1_level_db = lerpf(SILENT_DB, MAX_DELAY_TAP_1_DB, shaped)
-	delay.tap2_level_db = lerpf(SILENT_DB, MAX_DELAY_TAP_2_DB, shaped)
-	delay.feedback_level_db = lerpf(SILENT_DB, MAX_DELAY_FEEDBACK_DB, shaped)
-	reverb.wet = MAX_REVERB_WET * shaped
+	var target := clampf(value, 0.0, 1.0)
+	if target != intensity:
+		intensity = target
+		_apply_intensity()
+
+
+func _apply_intensity() -> void:
+	low_pass.cutoff_hz = exp(lerpf(log(NORMAL_CUTOFF_HZ), log(SUBMERGED_CUTOFF_HZ), intensity))
+	low_pass.resonance = lerpf(0.18, 0.42, intensity)
+	delay.tap1_level_db = lerpf(SILENT_DB, MAX_DELAY_TAP_1_DB, intensity)
+	delay.tap2_level_db = lerpf(SILENT_DB, MAX_DELAY_TAP_2_DB, intensity)
+	delay.feedback_level_db = lerpf(SILENT_DB, MAX_DELAY_FEEDBACK_DB, intensity)
+	reverb.wet = MAX_REVERB_WET * intensity
+	var active := intensity > 0.0
+	var bus_index := AudioServer.get_bus_index(BUS_NAME)
+	for effect_index: int in [DELAY_INDEX, REVERB_INDEX]:
+		if AudioServer.is_bus_effect_enabled(bus_index, effect_index) != active:
+			AudioServer.set_bus_effect_enabled(bus_index, effect_index, active)
 	if noise_player != null:
-		noise_player.volume_db = lerpf(SILENT_DB, MAX_NOISE_VOLUME_DB, shaped)
-	_fill_noise_buffer()
+		noise_player.volume_db = lerpf(SILENT_DB, MAX_NOISE_VOLUME_DB, intensity)
+		noise_player.stream_paused = not active
 
 
-func _fill_noise_buffer() -> void:
-	if noise_playback == null:
-		return
-	for _frame in range(noise_playback.get_frames_available()):
-		var white_left := _next_noise()
-		var white_right := _next_noise()
-		_noise_left += 0.025 * (white_left - _noise_left)
-		_noise_right += 0.025 * (white_right - _noise_right)
-		var shared := (_noise_left + _noise_right) * 0.28
-		noise_playback.push_frame(Vector2(_noise_left * 0.72 + shared, _noise_right * 0.72 + shared))
-
-
-func _next_noise() -> float:
-	_noise_seed = int((_noise_seed * 1664525 + 1013904223) & 0x7FFFFFFF)
-	return float(_noise_seed) / float(0x3FFFFFFF) - 1.0
+# Soft low rumble: white noise through a one-pole low-pass, half shared between the ears.
+func _noise_loop() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x13579BDF
+	var frames := int(NOISE_MIX_RATE * NOISE_LOOP_SECONDS)
+	var white := PackedVector2Array()
+	white.resize(frames)
+	for i in range(frames):
+		white[i] = Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
+	# Settling the filter on the end of the loop first makes the loop point seamless.
+	var level := Vector2.ZERO
+	for i in range(frames - NOISE_SETTLE_FRAMES, frames):
+		level += (white[i] - level) * NOISE_SMOOTHING
+	var data := PackedByteArray()
+	data.resize(frames * 4)
+	for i in range(frames):
+		level += (white[i] - level) * NOISE_SMOOTHING
+		var shared := (level.x + level.y) * 0.28
+		data.encode_s16(i * 4, int((level.x * 0.72 + shared) * 23170.0))
+		data.encode_s16(i * 4 + 2, int((level.y * 0.72 + shared) * 23170.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.stereo = true
+	stream.mix_rate = NOISE_MIX_RATE
+	stream.data = data
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_end = frames
+	return stream
 
 
 func _is_web_runtime() -> bool:

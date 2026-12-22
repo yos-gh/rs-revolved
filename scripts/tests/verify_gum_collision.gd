@@ -19,6 +19,7 @@ func _init() -> void:
 		"hostile": true,
 		"gum_blockable": true,
 		"life": 1.0,
+		"radius": 0.09,
 	}
 	var shape := func(_bullet: Dictionary) -> Dictionary:
 		return {
@@ -26,7 +27,7 @@ func _init() -> void:
 			"pos": Vector2(0.40, 0.0),
 			"radius": 0.09,
 		}
-	assert(gum._catches_bullet(0, bullet, shape))
+	assert(gum._catches_bullet(PackedVector2Array([Vector2.ZERO]), shape.call(bullet)))
 	var break_state := {"count": 0, "color": Color.TRANSPARENT}
 	gum.bullet_break_effect_requested.connect(func(_pos: Vector2, color: Color, _direction: Vector2) -> void:
 		break_state.count += 1

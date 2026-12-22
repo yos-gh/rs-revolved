@@ -79,6 +79,10 @@ renderer/rendering_method.mobile="gl_compatibility"
 
 [shader_globals]
 
+effect_clock={
+"type": "float",
+"value": 0.0
+}
 afterimage_vanish={
 "type": "vec2",
 "value": Vector2(0, 0)

@@ -2,6 +2,7 @@ class_name VisualMaterials
 extends RefCounted
 
 const FLAT_TRANSPARENT_SHADER := preload("res://assets/shaders/flat_transparent.gdshader")
+const FLAT_SPINNING_SHADER := preload("res://assets/shaders/flat_spinning.gdshader")
 const FLAT_OVERLAY_SHADER := preload("res://assets/shaders/flat_overlay.gdshader")
 const EMISSIVE_OUTLINE_SHADER := preload("res://assets/shaders/emissive_outline.gdshader")
 const TRANSPARENT_OUTLINE_SHADER := preload("res://assets/shaders/transparent_outline.gdshader")

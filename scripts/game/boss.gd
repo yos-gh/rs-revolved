@@ -2,6 +2,7 @@ class_name Boss
 extends RefCounted
 
 const PlayfieldUtil := preload("res://scripts/core/playfield.gd")
+const ModelBakerUtil := preload("res://scripts/core/model_baker.gd")
 
 const CORE_RING_CW_SPEED := 0.75
 const CORE_RING_CCW_SPEED := -1.50
@@ -22,10 +23,6 @@ const CORE_DAMAGE_FLASH_INTERVAL := 0.12
 const CORE_UNLOCK_FLASH_DECAY := 3.8
 const CORE_LOCKED_WIRE_ALPHA_MIN := 0.105
 const CORE_LOCKED_WIRE_ALPHA_MAX := 0.245
-const CORE_LOCKED_WIRE_EMISSION_MIN := 0.28
-const CORE_LOCKED_WIRE_EMISSION_MAX := 0.82
-const TURRET_FACE_HIT_ALPHA_GAIN := 0.20
-const TURRET_FACE_HIT_EMISSION := 1.45
 const TURRET_DAMAGE_FLASH_DECAY := 20.0
 const TURRET_DAMAGE_FLASH_INTERVAL := 0.11
 # Muzzles glint in the run-up to each volley; the window is the tail of each firing cycle.
@@ -66,20 +63,6 @@ const TURRET_BODY_T2_SPIN_SPEED := 0.20
 const TURRET_BODY_T3_AIM_BLEND := 0.32
 const SPAWN_RANDOM_ATTEMPTS := 32
 const SPAWN_FALLBACK_GRID_STEPS := 12
-const TENTACLE_SAMPLES := 72
-# The tentacle's sway is an audio-waveform-like signal: alternating peaks of random height
-# that scroll from the core to the turret and now and then jump to a new height.
-const TENTACLE_KNOTS := 22
-const TENTACLE_KNOT_SPEED := 3.0
-const TENTACLE_KICK_RATE := 2.6
-const TENTACLE_KNOT_RESPONSE := 16.0
-const TENTACLE_SPIKE_CHANCE := 0.20
-const TENTACLE_SAME_SIGN_CHANCE := 0.22
-const TENTACLE_ROOT_WIDTH := 0.16
-const TENTACLE_TIP_WIDTH := 0.06
-const TENTACLE_RIM_RATIO := 0.08
-const TENTACLE_TWIST := 1.25
-const TENTACLE_PULSE_SPEED := 2.4
 
 var center := Vector2.ZERO
 
@@ -144,7 +127,7 @@ func _update_core(enemy: Dictionary, delta: float, player_pos: Vector2, bullet_m
 		wire_sphere.rotate_x(delta * CORE_WIRE_ROTATION_SPEED.x)
 		wire_sphere.rotate_y(delta * CORE_WIRE_ROTATION_SPEED.y)
 		wire_sphere.rotate_z(delta * CORE_WIRE_ROTATION_SPEED.z)
-		_update_core_wire_sphere_visual(wire_sphere, enemy.damageable)
+		_update_core_wire_sphere_visual(enemy)
 	_update_core_damage_visual(enemy, delta)
 	for ring_cw in enemy.get("rings_cw", []):
 		_update_core_ring(ring_cw as Node3D, delta, CORE_RING_CW_SPEED)
@@ -195,30 +178,26 @@ func _update_core_damage_visual(enemy: Dictionary, delta: float) -> void:
 	enemy.core_unlock_flash = maxf(0.0, unlock_flash - delta * CORE_UNLOCK_FLASH_DECAY)
 
 
-func _update_core_wire_sphere_visual(wire_sphere: Node3D, damageable: bool) -> void:
-	if not wire_sphere.has_meta("wire_lines"):
-		wire_sphere.set_meta("wire_lines", wire_sphere.find_children("*", "MeshInstance3D", true, false))
-	for line in wire_sphere.get_meta("wire_lines"):
-		var mesh := line as MeshInstance3D
-		if mesh == null:
-			continue
-		var material := mesh.material_override as ShaderMaterial
-		if material == null:
-			continue
-		var base_color: Color = mesh.get_meta("base_line_color", Color(0.86, 1.0, 1.0, 0.24))
-		var base_emission: float = mesh.get_meta("base_emission", 0.62)
-		if damageable:
-			material.set_shader_parameter("line_color", base_color)
-			material.set_shader_parameter("emission_strength", base_emission)
-			continue
-		var locked_color := Color(
+func _update_core_wire_sphere_visual(enemy: Dictionary) -> void:
+	var material := enemy.get("wire_material") as ShaderMaterial
+	if material == null:
+		return
+	if enemy.damageable:
+		if not enemy.get("wire_steady", false):
+			enemy.wire_steady = true
+			material.set_shader_parameter("line_colors", enemy.wire_line_colors)
+		return
+	enemy.wire_steady = false
+	# Locked: every line of the cage flickers on its own.
+	var colors := PackedColorArray()
+	for index in range((enemy.wire_line_colors as PackedColorArray).size()):
+		colors.append(Color(
 			lerpf(0.64, 0.94, randf()),
 			lerpf(0.88, 1.0, randf()),
 			1.0,
 			randf_range(CORE_LOCKED_WIRE_ALPHA_MIN, CORE_LOCKED_WIRE_ALPHA_MAX)
-		)
-		material.set_shader_parameter("line_color", locked_color)
-		material.set_shader_parameter("emission_strength", randf_range(CORE_LOCKED_WIRE_EMISSION_MIN, CORE_LOCKED_WIRE_EMISSION_MAX))
+		))
+	material.set_shader_parameter("line_colors", colors)
 
 
 func _update_core_ring(ring: Node3D, delta: float, fallback_speed: float) -> void:
@@ -301,9 +280,9 @@ func _update_turret(enemy: Dictionary, delta: float, player_pos: Vector2, bullet
 	_update_turret_body_angle(enemy, delta, aim_angle)
 	_update_turret_body_tilt(enemy)
 	_update_turret_base_pose(enemy)
-	var connection_line := enemy.get("connection_line") as Node3D
-	if connection_line != null:
-		_update_connection_line(connection_line, center, enemy.pos, delta)
+	var tentacle := enemy.get("tentacle") as BossTentacle
+	if tentacle != null:
+		tentacle.update_shape(center, enemy.pos, delta)
 	_update_slow_gun(enemy, delta, player_pos, bullet_manager)
 	enemy.damageable = enemy.age > 0.5
 	_update_turret_damage_visual(enemy, delta)
@@ -335,8 +314,11 @@ func _update_turret_muzzle_glints(enemy: Dictionary) -> void:
 			level = (phase - charge_start) / TURRET_CHARGE_TIME
 		elif phase < firing_length:
 			level = TURRET_FIRING_GLINT * (0.75 + 0.25 * sin(phase * 60.0))
-	for glint in glints:
-		(glint as Node3D).scale = Vector3.ONE * maxf(0.0001, level * level)
+	var basis := Basis(Vector3.UP, PI * 0.25).scaled(Vector3.ONE * level * level)
+	for glint: Node3D in glints:
+		glint.visible = level > 0.0
+		if glint.visible:
+			glint.basis = basis
 
 
 func _update_turret_damage_visual(enemy: Dictionary, delta: float) -> void:
@@ -354,23 +336,10 @@ func _update_turret_damage_visual(enemy: Dictionary, delta: float) -> void:
 	var wear := clampf((TURRET_WEAR_START - life_ratio) / TURRET_WEAR_START, 0.0, 1.0)
 	# Worn turrets drop out for a frame now and then, like a failing circuit.
 	var wear_dim := 0.35 if randf() < wear * 0.16 else 1.0
-	for face_node in enemy.get("body_faces", []):
-		var face := face_node as MeshInstance3D
-		if face == null:
-			continue
-		var material := face.material_override as ShaderMaterial
-		if material == null:
-			continue
-		var base_color: Color = face.get_meta("base_color", Color.WHITE)
-		var base_alpha: float = face.get_meta("base_alpha", 0.32)
-		var base_emission: float = face.get_meta("base_emission", 0.58)
-		var hit_alpha_gain: float = face.get_meta("hit_alpha_gain", TURRET_FACE_HIT_ALPHA_GAIN)
-		var hit_emission: float = face.get_meta("hit_emission", TURRET_FACE_HIT_EMISSION)
-		var hit_whiten: float = face.get_meta("hit_whiten", 0.34)
-		var hit_color := base_color.lerp(Color.WHITE, hit_whiten * flash)
-		hit_color.a = lerpf(base_alpha, minf(0.72, base_alpha + hit_alpha_gain), flash) * wear_dim
-		material.set_shader_parameter("face_color", hit_color)
-		material.set_shader_parameter("emission_strength", lerpf(base_emission, hit_emission, flash))
+	var material := enemy.get("body_material") as ShaderMaterial
+	if material != null:
+		material.set_shader_parameter("flash", flash)
+		material.set_shader_parameter("wear_dim", wear_dim)
 	enemy.turret_damage_flash = maxf(0.0, flash - delta * TURRET_DAMAGE_FLASH_DECAY)
 
 
@@ -404,6 +373,7 @@ func _update_turret_body_tilt(enemy: Dictionary) -> void:
 	var local_basis := root_node.basis.orthonormalized().inverse() * desired_global_basis
 	var visual_scale := float(body_visual.get_meta("visual_scale", body_visual.scale.x))
 	body_visual.basis = local_basis.scaled(Vector3.ONE * visual_scale)
+	ModelBakerUtil.lean_toward(body_visual, desired_global_basis)
 
 
 func _update_turret_base_pose(enemy: Dictionary) -> void:
@@ -499,183 +469,6 @@ func _apply_radial_recoil(node: Node3D, distance: float) -> void:
 	var base_position: Vector3 = node.get_meta("recoil_base_position", node.position)
 	var radial := Vector3(base_position.x, 0.0, base_position.z).normalized()
 	node.position = base_position - radial * distance
-
-
-func _update_connection_line(line: Node3D, a: Vector2, b: Vector2, delta := 0.0) -> void:
-	if line is MeshInstance3D:
-		_update_legacy_connection_line(line as MeshInstance3D, a, b)
-		return
-	var time := float(line.get_meta("connection_time", 0.0)) + delta
-	line.set_meta("connection_time", time)
-	var seed := int(line.get_meta("connection_seed", 0))
-	var wave := _advance_tentacle_wave(line, delta)
-	var points := _tentacle_points(a, b, seed, time, wave, float(line.get_meta("wave_scroll", 0.0)))
-	var widths := _tentacle_widths(points.size(), seed, time)
-	var sides := _tentacle_sides(points, seed, time)
-	# While the boss assembles, the tentacle reaches out from the core and only shows its grown part.
-	var grow := clampf(float(line.get_meta("connection_grow", 1.0)), 0.0, 1.0)
-	if grow < 1.0:
-		var keep := maxi(2, ceili(grow * float(points.size() - 1)) + 1)
-		points = points.slice(0, keep)
-		widths = widths.slice(0, keep)
-		sides = sides.slice(0, keep)
-	# After the core falls, each tentacle crumbles away from its root toward the turret.
-	var cut := clampf(float(line.get_meta("connection_cut", 0.0)), 0.0, 1.0)
-	if cut > 0.0:
-		var first := mini(points.size() - 2, floori(cut * float(points.size() - 1)))
-		points = points.slice(first)
-		widths = widths.slice(first)
-		sides = sides.slice(first)
-		grow = 0.0
-	var face := line.find_child("BossCoreConnectionRibbonMain", false, false) as MeshInstance3D
-	if face != null:
-		face.mesh = _tentacle_strip_mesh(points, sides, widths, -0.5, 0.5)
-	var rims := line.find_child("BossCoreConnectionRibbonHighlight", false, false) as MeshInstance3D
-	if rims != null:
-		var rim_mesh := _tentacle_strip_mesh(points, sides, widths, 0.5 - TENTACLE_RIM_RATIO, 0.5)
-		_append_tentacle_strip(rim_mesh, points, sides, widths, -0.5, -0.5 + TENTACLE_RIM_RATIO)
-		rims.mesh = rim_mesh
-	if grow >= 1.0:
-		_update_tentacle_pulses(line, points, a.distance_to(b), time)
-	else:
-		for pulse in line.find_children("BossCoreConnectionPulse*", "Node3D", false, false):
-			(pulse as Node3D).scale = Vector3.ONE * 0.001
-
-
-func _advance_tentacle_wave(line: Node3D, delta: float) -> PackedFloat32Array:
-	var values: PackedFloat32Array = line.get_meta("wave_values", PackedFloat32Array())
-	var targets: PackedFloat32Array = line.get_meta("wave_targets", PackedFloat32Array())
-	if values.size() != TENTACLE_KNOTS:
-		values.resize(TENTACLE_KNOTS)
-		targets.resize(TENTACLE_KNOTS)
-		for index in range(TENTACLE_KNOTS):
-			targets[index] = _tentacle_peak(1.0 if index % 2 == 0 else -1.0)
-			values[index] = targets[index]
-	var scroll := float(line.get_meta("wave_scroll", 0.0)) + delta * TENTACLE_KNOT_SPEED
-	while scroll >= 1.0:
-		scroll -= 1.0
-		# A fresh peak is born at the core end; the rest move one knot outward.
-		var born := _tentacle_peak(-signf(targets[0]) if targets[0] != 0.0 else 1.0)
-		targets.remove_at(TENTACLE_KNOTS - 1)
-		values.remove_at(TENTACLE_KNOTS - 1)
-		targets.insert(0, born)
-		values.insert(0, born)
-	var response := 1.0 - exp(-TENTACLE_KNOT_RESPONSE * delta)
-	for index in range(TENTACLE_KNOTS):
-		if randf() < TENTACLE_KICK_RATE * delta:
-			targets[index] = _tentacle_peak(signf(targets[index]) if targets[index] != 0.0 else 1.0)
-		values[index] = lerpf(values[index], targets[index], response)
-	line.set_meta("wave_values", values)
-	line.set_meta("wave_targets", targets)
-	line.set_meta("wave_scroll", scroll)
-	return values
-
-
-func _tentacle_peak(sign_value: float) -> float:
-	# Mostly modest peaks with the occasional tall spike, like a music waveform.
-	var magnitude := 0.04 + pow(randf(), 2.2) * 0.85
-	if randf() < TENTACLE_SPIKE_CHANCE:
-		magnitude += randf_range(0.6, 1.2)
-	# Now and then two peaks lean the same way, breaking the zigzag into a broader swell.
-	if randf() < TENTACLE_SAME_SIGN_CHANCE:
-		sign_value = -sign_value
-	return magnitude * sign_value
-
-
-func _tentacle_points(a: Vector2, b: Vector2, seed: int, time: float, wave: PackedFloat32Array, scroll: float) -> Array[Vector3]:
-	# Both ends stay pinned; the waveform rides on a slow whole-body sway.
-	var start := Vector3(a.x, 0.10, a.y)
-	var finish := Vector3(b.x, 0.16, b.y)
-	var span := b - a
-	var length := maxf(0.001, span.length())
-	var normal := Vector3(-span.y, 0.0, span.x) / length
-	var amplitude := clampf(length * 0.06, 0.20, 0.42)
-	var sway := sin(time * 0.45 + float(seed) * 1.7) * 0.35
-	var points: Array[Vector3] = []
-	for index in range(TENTACLE_SAMPLES):
-		var t := float(index) / float(TENTACLE_SAMPLES - 1)
-		var envelope := pow(sin(t * PI), 0.7)
-		var knot := clampf(t * float(TENTACLE_KNOTS - 1) - scroll, 0.0, float(TENTACLE_KNOTS - 1))
-		var low := mini(int(knot), TENTACLE_KNOTS - 2)
-		var blend := 0.5 - 0.5 * cos((knot - float(low)) * PI)
-		var wave_signal := lerpf(wave[low], wave[low + 1], blend)
-		var point := start.lerp(finish, t) + normal * (wave_signal + sway) * amplitude * envelope
-		point.y += envelope * 0.30
-		points.append(point)
-	return points
-
-
-func _tentacle_widths(count: int, seed: int, time: float) -> PackedFloat32Array:
-	var widths := PackedFloat32Array()
-	for index in range(count):
-		var t := float(index) / float(count - 1)
-		# Broad at the core, tapering toward the turret, with a slow peristaltic swell.
-		var swell := 1.0 + 0.18 * sin(t * TAU * 1.6 - time * 1.8 + float(seed))
-		widths.append(lerpf(TENTACLE_ROOT_WIDTH, TENTACLE_TIP_WIDTH, t) * swell)
-	return widths
-
-
-func _tentacle_sides(points: Array[Vector3], seed: int, time: float) -> Array[Vector3]:
-	# The ribbon slowly twists about its own length; seen from above it narrows to a
-	# line where it turns edge-on, which is what makes it read as flat rather than a tube.
-	var sides: Array[Vector3] = []
-	for index in range(points.size()):
-		var t := float(index) / float(points.size() - 1)
-		var previous := points[maxi(0, index - 1)]
-		var next := points[mini(points.size() - 1, index + 1)]
-		var tangent := (next - previous).normalized()
-		var flat_side := Vector3(-tangent.z, 0.0, tangent.x).normalized()
-		var twist := TENTACLE_TWIST * sin(t * TAU * 0.9 - time * 0.8 + float(seed) * 2.3)
-		sides.append(flat_side.rotated(tangent, twist))
-	return sides
-
-
-func _tentacle_strip_mesh(points: Array[Vector3], sides: Array[Vector3], widths: PackedFloat32Array, from_ratio: float, to_ratio: float) -> ArrayMesh:
-	var mesh := ArrayMesh.new()
-	_append_tentacle_strip(mesh, points, sides, widths, from_ratio, to_ratio)
-	return mesh
-
-
-func _append_tentacle_strip(mesh: ArrayMesh, points: Array[Vector3], sides: Array[Vector3], widths: PackedFloat32Array, from_ratio: float, to_ratio: float) -> void:
-	# A zero-thickness strip; ratios pick a lane across the width (-0.5 .. 0.5).
-	var verts := PackedVector3Array()
-	var indices := PackedInt32Array()
-	for index in range(points.size()):
-		verts.append(points[index] + sides[index] * widths[index] * from_ratio)
-		verts.append(points[index] + sides[index] * widths[index] * to_ratio)
-		if index < points.size() - 1:
-			var base := index * 2
-			indices.append_array([base, base + 1, base + 2, base + 1, base + 3, base + 2])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_INDEX] = indices
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-
-
-func _update_tentacle_pulses(line: Node3D, points: Array[Vector3], length: float, time: float) -> void:
-	# Specks of light carried from the core out to the turret.
-	var pulses := line.find_children("BossCoreConnectionPulse*", "Node3D", false, false)
-	if pulses.is_empty():
-		return
-	var cycle := maxf(0.5, length / TENTACLE_PULSE_SPEED)
-	for pulse_index in range(pulses.size()):
-		var pulse := pulses[pulse_index] as Node3D
-		var progress := fposmod(time / cycle + float(pulse_index) / float(pulses.size()), 1.0)
-		var position := progress * float(points.size() - 1)
-		var low := mini(int(position), points.size() - 2)
-		pulse.position = points[low].lerp(points[low + 1], position - float(low)) + Vector3(0.0, 0.02, 0.0)
-		pulse.scale = Vector3.ONE * maxf(0.001, sin(progress * PI))
-
-
-func _update_legacy_connection_line(line: MeshInstance3D, a: Vector2, b: Vector2) -> void:
-	var mid := (a + b) * 0.5
-	var direction := b - a
-	var mesh := line.mesh as BoxMesh
-	if mesh != null:
-		mesh.size.z = direction.length()
-	line.position = Vector3(mid.x, 0.08, mid.y)
-	line.rotation.y = -direction.angle() + PI * 0.5
 
 
 func _local_offset_to_world(node: Node3D, local_offset: Vector2) -> Vector2:

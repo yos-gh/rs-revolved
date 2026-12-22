@@ -77,10 +77,6 @@ func update_focus(vanish_point: Vector2, ring_squash: float) -> void:
 	material.set_shader_parameter("ring_squash", ring_squash)
 
 
-func set_background_visible(value: bool) -> void:
-	quad.visible = value
-
-
 # Turns the separate blurred pass on or off. When off, `draw_direct` lets the main camera draw
 # the layer itself (sharp, no extra render); otherwise the layer is simply not drawn.
 func set_pass_enabled(enabled: bool, draw_direct := false) -> void:

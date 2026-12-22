@@ -7,6 +7,7 @@ signal opened
 signal launched
 
 const CollisionUtil := preload("res://scripts/core/collision.gd")
+const ModelBakerUtil := preload("res://scripts/core/model_baker.gd")
 
 const MIN_ENERGY := 0.18
 const ENEMY_RADIUS := 0.42
@@ -18,6 +19,8 @@ const TURN_RATE := TAU * 20.0
 const CURSOR_ARRIVE_RADIUS := 0.40
 const PLAYER_ARRIVE_RADIUS := 0.50
 const RADIUS_CHANGE_SPEED := 4.5
+# Slack for the cheap bounding-circle rejects, so rounding never drops an exact hit.
+const REACH_MARGIN := 0.01
 const TRAIL_INTERVAL := 2.0 / 60.0
 const TRAIL_LIFETIME := 13.0 / 60.0
 const INPUT_BUFFER_TIME := 0.12
@@ -36,7 +39,7 @@ var energy := 1.0
 var center := Vector2.ZERO
 
 var _orbs: Array[Node3D] = []
-var _visuals: Array[MeshInstance3D] = []
+var _visuals: Array[Dictionary] = []
 var _rotating_visuals: Array[Node3D] = []
 var _angle := 0.0
 var _travel_angle := 0.0
@@ -44,6 +47,8 @@ var _radius := 0.0
 var _trail_timer := 0.0
 var _input_buffer_timer := 0.0
 var _palette := {}
+var _shows_low_energy := false
+var _trail_mesh: ArrayMesh
 
 
 func setup(palette: Dictionary) -> void:
@@ -55,6 +60,7 @@ func setup(palette: Dictionary) -> void:
 		_add_layered_orb_visual(orb)
 		add_child(orb, true)
 		_orbs.append(orb)
+	_trail_mesh = _make_trail_mesh()
 	visible = false
 
 
@@ -111,7 +117,9 @@ func update_controller(delta: float, player_pos: Vector2, player_angle: float, a
 		if _radius <= 0.01:
 			_finish_closing()
 
-	_update_visuals(energy <= MIN_ENERGY)
+	var low_energy := energy <= MIN_ENERGY
+	if low_energy != _shows_low_energy:
+		_show_energy_state(low_energy)
 	_update_rotating_visuals(delta)
 
 	_angle += delta * ORBIT_SPEED
@@ -123,6 +131,9 @@ func update_controller(delta: float, player_pos: Vector2, player_angle: float, a
 	var spawn_trail := _trail_timer <= 0.0
 	if spawn_trail:
 		_trail_timer += TRAIL_INTERVAL
+	var orb_positions := PackedVector2Array()
+	var near_enemies := _enemies_in_reach(enemies)
+	var trails: Array[MeshInstance3D] = []
 	for i in range(_orbs.size()):
 		var a := _angle + TAU * float(i) / 3.0
 		var orb_pos := center + Vector2(cos(a), sin(a)) * _radius
@@ -131,28 +142,27 @@ func update_controller(delta: float, player_pos: Vector2, player_angle: float, a
 			orb_velocity += Vector2.from_angle(_travel_angle) * ATTACK_SPEED
 		_orbs[i].position = _to_world(orb_pos, 0.38)
 		_orbs[i].rotation.y = -a
-		_hit_enemies_at(enemies, orb_pos, ENEMY_RADIUS, 3, orb_velocity.normalized())
+		orb_positions.append(orb_pos)
+		_hit_enemies_at(near_enemies, orb_pos, ENEMY_RADIUS, 3, orb_velocity.normalized())
 		if spawn_trail:
-			_spawn_trail(orb_pos, energy <= MIN_ENERGY)
+			trails.append(_make_trail(orb_pos))
+	if spawn_trail:
+		_fade_trails(trails, low_energy)
 
 	for bullet in bullets:
-		if not bullet.hostile:
+		if not bullet.hostile or not bullet.gum_blockable or bullet.life <= 0.0:
 			continue
-		if not bullet.gum_blockable:
+		var reach: float = _radius + BULLET_RADIUS + REACH_MARGIN + bullet.radius + bullet.get("length", 0.0) * 0.5
+		if center.distance_squared_to(bullet.pos) > reach * reach:
 			continue
-		if bullet.life <= 0.0:
-			continue
-		for i in range(_orbs.size()):
-			if _catches_bullet(i, bullet, bullet_shape):
-				var velocity: Vector2 = bullet.get("vel", Vector2.ZERO)
-				var drift_direction := -velocity.normalized()
-				bullet_break_effect_requested.emit(
-					bullet.pos,
-					bullet.get("break_color", Color(0.97, 0.12, 0.40)),
-					drift_direction
-				)
-				bullet.life = 0.0
-				break
+		if _catches_bullet(orb_positions, bullet_shape.call(bullet)):
+			var velocity: Vector2 = bullet.get("vel", Vector2.ZERO)
+			bullet_break_effect_requested.emit(
+				bullet.pos,
+				bullet.get("break_color", Color(0.97, 0.12, 0.40)),
+				-velocity.normalized()
+			)
+			bullet.life = 0.0
 
 
 func state_name() -> String:
@@ -240,6 +250,17 @@ func duplicate_orb_visual() -> Node3D:
 	return _orbs[0].duplicate() as Node3D
 
 
+# A free-standing orb in its normal look, for display only.
+func build_orb_model() -> Node3D:
+	var orb := Node3D.new()
+	var visuals := _visuals.size()
+	var rotating_visuals := _rotating_visuals.size()
+	_add_layered_orb_visual(orb)
+	_visuals.resize(visuals)
+	_rotating_visuals.resize(rotating_visuals)
+	return orb
+
+
 func _hit_enemies_at(enemies: Array[Dictionary], pos: Vector2, radius: float, damage: int, impact_direction := Vector2.RIGHT) -> bool:
 	var hit := false
 	for enemy in enemies:
@@ -253,16 +274,31 @@ func _hit_enemies_at(enemies: Array[Dictionary], pos: Vector2, radius: float, da
 	return hit
 
 
-func _catches_bullet(orb_index: int, bullet: Dictionary, bullet_shape: Callable) -> bool:
-	if state == 0:
-		return false
-	var now := _from_world(_orbs[orb_index].position)
-	return CollisionUtil.shape_overlaps_circle(bullet_shape.call(bullet), now, BULLET_RADIUS)
+func _catches_bullet(orb_positions: PackedVector2Array, shape: Dictionary) -> bool:
+	for orb_pos in orb_positions:
+		if CollisionUtil.shape_overlaps_circle(shape, orb_pos, BULLET_RADIUS):
+			return true
+	return false
 
 
-func _update_visuals(low_energy: bool) -> void:
+# The enemies any of the orbs could touch, in their original order.
+func _enemies_in_reach(enemies: Array[Dictionary]) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for enemy in enemies:
+		var reach := _radius + ENEMY_RADIUS + REACH_MARGIN + CollisionUtil.enemy_bound_radius(enemy)
+		if center.distance_squared_to(enemy.pos) <= reach * reach:
+			found.append(enemy)
+	return found
+
+
+func _show_energy_state(low_energy: bool) -> void:
+	_shows_low_energy = low_energy
 	for visual in _visuals:
-		_apply_gum_visual_material(visual, low_energy)
+		var look: Dictionary = visual.low if low_energy else visual.normal
+		var mesh: MeshInstance3D = visual.mesh
+		mesh.material_override = look.material
+		mesh.scale = Vector3.ONE * look.scale
+		mesh.visible = look.visible
 
 
 func _update_rotating_visuals(delta: float) -> void:
@@ -272,25 +308,30 @@ func _update_rotating_visuals(delta: float) -> void:
 		visual.rotate_z(delta * 7.0)
 
 
-func _spawn_trail(pos: Vector2, low_energy: bool) -> void:
-	var trail := Node3D.new()
+func _make_trail(pos: Vector2) -> MeshInstance3D:
+	var trail := MeshInstance3D.new()
 	trail.name = "GumTrail"
-	var base_color: Color = _palette.gum_empty if low_energy else _palette.gum
-	var trail_alpha := EMPTY_TRAIL_ALPHA if low_energy else 0.34
-	var mat := _material(Color(base_color.r, base_color.g, base_color.b, trail_alpha), base_color, 0.70)
-	trail.add_child(_trail_square_mesh(0.46, mat))
-	var rear_square := _trail_square_mesh(0.30, mat)
-	rear_square.position = Vector3(-0.09, 0.006, 0.06)
-	rear_square.rotation.y = deg_to_rad(22.0)
-	trail.add_child(rear_square)
+	trail.mesh = _trail_mesh
 	trail.position = _to_world(pos, 0.30)
 	trail.rotation.y = randf() * TAU
 	trail.scale = Vector3(1.22, 0.30, 1.22)
 	get_parent().add_child(trail)
-	var tween := trail.create_tween()
-	tween.parallel().tween_property(trail, "scale", Vector3.ZERO, TRAIL_LIFETIME)
-	tween.parallel().tween_property(mat, "albedo_color", Color(base_color.r, base_color.g, base_color.b, 0.0), TRAIL_LIFETIME)
-	tween.tween_callback(trail.queue_free)
+	return trail
+
+
+# Trails dropped together fade together, on one material.
+func _fade_trails(trails: Array[MeshInstance3D], low_energy: bool) -> void:
+	var base_color: Color = _palette.gum_empty if low_energy else _palette.gum
+	var alpha := EMPTY_TRAIL_ALPHA if low_energy else 0.34
+	var material := _material(Color(base_color, alpha), base_color, 0.70)
+	var tween := get_parent().create_tween()
+	tween.tween_property(material, "albedo_color", Color(base_color, 0.0), TRAIL_LIFETIME)
+	for trail in trails:
+		trail.material_override = material
+		tween.parallel().tween_property(trail, "scale", Vector3.ZERO, TRAIL_LIFETIME)
+	for trail in trails:
+		tween.tween_callback(trail.queue_free)
+
 
 func _turn_toward(current: float, target: float, max_step: float) -> float:
 	return current + clampf(angle_difference(current, target), -max_step, max_step)
@@ -380,29 +421,29 @@ func _ring_mesh(radius: float, tube: float, mesh_name: String) -> MeshInstance3D
 	return ring
 
 
-func _trail_line_mesh(a: Vector2, b: Vector2, width: float, material: Material) -> MeshInstance3D:
-	var mid := (a + b) * 0.5
-	var dir := b - a
-	var line := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(width, width, maxf(0.01, dir.length()))
-	line.mesh = mesh
-	line.position = Vector3(mid.x, 0.0, mid.y)
-	line.rotation.y = -dir.angle() + PI * 0.5
-	line.material_override = material
-	return line
+# Two offset squares of one colour.
+func _make_trail_mesh() -> ArrayMesh:
+	var rear := Transform3D(Basis(Vector3.UP, deg_to_rad(22.0)), Vector3(-0.09, 0.006, 0.06))
+	return ModelBakerUtil.merged_mesh([
+		{"mesh": _square_mesh(0.46), "transform": Transform3D.IDENTITY},
+		{"mesh": _square_mesh(0.30), "transform": rear},
+	])
 
 
-func _trail_square_mesh(size: float, material: Material) -> MeshInstance3D:
+func _square_mesh(size: float) -> ArrayMesh:
 	var half := size * 0.5
-	var verts := PackedVector3Array([
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([
 		Vector3(-half, 0.0, -half),
 		Vector3(half, 0.0, -half),
 		Vector3(half, 0.0, half),
 		Vector3(-half, 0.0, half),
 	])
-	var indices := PackedInt32Array([0, 1, 2, 0, 2, 3])
-	return _array_mesh(verts, indices, material)
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 func _gum_line_mesh(a: Vector3, b: Vector3, width: float, mesh_name: String) -> MeshInstance3D:
@@ -418,37 +459,18 @@ func _gum_line_mesh(a: Vector3, b: Vector3, width: float, mesh_name: String) -> 
 
 
 func _register_gum_visual(visual: MeshInstance3D, color: Color, low_color: Color, alpha: float, low_alpha: float, emission: float, low_emission: float, low_scale := 1.0) -> void:
-	visual.set_meta("gum_color", color)
-	visual.set_meta("gum_low_color", low_color)
-	visual.set_meta("gum_alpha", alpha)
-	visual.set_meta("gum_low_alpha", low_alpha)
-	visual.set_meta("gum_emission", emission)
-	visual.set_meta("gum_low_emission", low_emission)
-	visual.set_meta("gum_low_scale", low_scale)
-	_visuals.append(visual)
-	_apply_gum_visual_material(visual, false)
+	var entry := {
+		"mesh": visual,
+		"normal": _gum_look(color, alpha, emission, 1.0),
+		"low": _gum_look(low_color, low_alpha, low_emission, low_scale),
+	}
+	_visuals.append(entry)
+	visual.material_override = entry.normal.material
+	visual.visible = entry.normal.visible
 
 
-func _apply_gum_visual_material(visual: MeshInstance3D, low_energy: bool) -> void:
-	var color: Color = visual.get_meta("gum_low_color") if low_energy else visual.get_meta("gum_color")
-	var alpha: float = visual.get_meta("gum_low_alpha") if low_energy else visual.get_meta("gum_alpha")
-	var emission: float = visual.get_meta("gum_low_emission") if low_energy else visual.get_meta("gum_emission")
-	visual.material_override = _material(Color(color.r, color.g, color.b, alpha), color, emission)
-	visual.scale = Vector3.ONE * (float(visual.get_meta("gum_low_scale")) if low_energy else 1.0)
-	visual.visible = alpha > 0.0
-
-
-func _array_mesh(verts: PackedVector3Array, indices: PackedInt32Array, mat: Material) -> MeshInstance3D:
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
-	return mi
+func _gum_look(color: Color, alpha: float, emission: float, scale_factor: float) -> Dictionary:
+	return {"material": _material(Color(color, alpha), color, emission), "scale": scale_factor, "visible": alpha > 0.0}
 
 
 func _material(albedo: Color, emission: Color, emission_energy: float) -> StandardMaterial3D:
