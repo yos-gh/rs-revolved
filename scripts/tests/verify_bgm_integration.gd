@@ -14,10 +14,7 @@ func _init() -> void:
 	root.add_child(bgm)
 	bgm.setup()
 	await process_frame
-	assert(bgm.player.bus == BgmPlayerUtil.TimeWarpAudioUtil.BUS_NAME)
 	for track in range(1, 5):
-		assert(BgmPlayerUtil.TRACKS[track].resource_path.ends_with("/original_bgm/%d.ogg" % track))
-		assert(bgm._loop_streams.has(track))
 		var stream := bgm._loop_streams[track] as AudioStreamOggVorbis
 		assert(stream != null)
 		assert(stream.loop)

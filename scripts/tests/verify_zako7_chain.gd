@@ -49,7 +49,6 @@ func _init() -> void:
 	assert(follower.angle > normal_turn)
 
 	follower_node.add_child(main._zako7p_mini_crystal_model(Color.ORANGE))
-	follower.shadow = null
 	EnemyUtil.release_chain_part(follower)
 	follower.color = Color.YELLOW
 	main._replace_released_zako7p_visual(follower)

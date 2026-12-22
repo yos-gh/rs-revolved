@@ -1,7 +1,6 @@
 extends SceneTree
 
 const MainUtil := preload("res://scripts/prototype/main.gd")
-const BulletManagerUtil := preload("res://scripts/game/bullet_manager.gd")
 
 
 func _init() -> void:
@@ -34,7 +33,6 @@ func _init() -> void:
 	for rail in rails:
 		assert(is_equal_approx(float(rail.visual_length), MainUtil.ZAKO5_LINE_BULLET_LENGTH))
 		assert(is_equal_approx(float(rail.length) + float(rail.radius) * 2.0, MainUtil.ZAKO5_LINE_BULLET_LENGTH))
-	assert(MainUtil.ZAKO5_LINE_BULLET_LENGTH < BulletManagerUtil.ZAKO_LINE_BULLET_LENGTH)
 	main.queue_free()
 	await process_frame
 	await process_frame

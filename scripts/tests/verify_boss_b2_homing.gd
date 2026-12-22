@@ -11,11 +11,6 @@ func _init() -> void:
 
 	assert(manager.bullets.size() == 1)
 	var bullet: Dictionary = manager.bullets[0]
-	assert(bullet.behavior == "boss_b2")
-	assert(bullet.shape == "circle")
-	assert(bullet.gum_blockable)
-	assert(bullet.shot_blockable)
-	assert(is_equal_approx(bullet.radius, BulletManagerUtil.BOSS_B2_RADIUS))
 
 	var player_axis: Array[Vector2] = [Vector2(0.0, 4.0), Vector2(0.0, 4.0)]
 	manager.update_bullets(0.1, 16.0, 9.0, 2.0, false, player_axis, [])

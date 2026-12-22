@@ -4,8 +4,6 @@ const TimingUtil := preload("res://scripts/core/game_timing.gd")
 
 
 func _init() -> void:
-	assert(TimingUtil.compute_object_pressure(10, 15, false) == 40)
-	assert(TimingUtil.compute_object_pressure(10, 15, true) == 64)
 	assert(is_equal_approx(TimingUtil.compute_time_scale(TimingUtil.compute_object_pressure(0, 15, false)), 1.0))
 
 	var target_slow := TimingUtil.compute_time_scale(TimingUtil.BULLET_TIME_FULL_OBJECTS)

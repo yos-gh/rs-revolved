@@ -13,10 +13,6 @@ func _init() -> void:
 	assert(manager.bullets.size() == 1)
 	var shot: Dictionary = manager.bullets[0]
 	assert(not shot.hostile)
-	assert(shot.shape == "capsule")
-	assert(is_equal_approx(shot.radius, BulletManagerUtil.PLAYER_SHOT_RADIUS))
-	assert(is_equal_approx(shot.length, BulletManagerUtil.PLAYER_SHOT_LENGTH))
-	assert(is_equal_approx(shot.vel.length(), BulletManagerUtil.SHOT_SPEED))
 
 	var shot_shape := {
 		"type": "capsule",

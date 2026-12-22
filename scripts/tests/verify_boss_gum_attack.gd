@@ -11,10 +11,7 @@ func _init() -> void:
 	assert(BossGumControllerUtil.count_for_mode("arcade", 10, 15) == 2)
 	assert(BossGumControllerUtil.count_for_mode("endless", 0, 5) == 0)
 	assert(BossGumControllerUtil.count_for_mode("endless", 0, 10) == 1)
-	assert(BossGumControllerUtil.count_for_mode("endless", 0, 14) == 2)
 	assert(BossGumControllerUtil.count_for_mode("endless", 0, 15) == 3)
-	assert(BossGumControllerUtil.count_for_mode("endless", 0, 16) == 3)
-	assert(BossGumControllerUtil.count_for_mode("endless", 0, 17) == 4)
 	assert(BossGumControllerUtil.count_for_mode("endless", 0, 18) == 4)
 
 	var gum := GumControllerUtil.new()

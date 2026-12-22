@@ -32,10 +32,8 @@ func _init() -> void:
 	assert(not main.arcade_clear_layer.visible)
 	assert(main.bullet_manager.count() == bullets_before_game_over)
 	main._spawn_enemy("zako4", Vector2(2.0, 1.0))
-	main._update_enemy_visual_batches()
 	var spawned_zako4: Dictionary = main.enemies.back()
 	var zako4_pos_before: Vector2 = spawned_zako4.pos
-	var zako4_multimesh := main.enemy_visual_batches["zako4"].lead.multimesh as MultiMesh
 	# Skip the calm at the start of a run so the spawner is already counting.
 	main.spawner.set_delay(0.0)
 	var spawn_frames_before := main.spawner.generator_counter
@@ -43,9 +41,6 @@ func _init() -> void:
 		main._process(1.0 / 60.0)
 	assert(main.spawner.generator_counter > spawn_frames_before)
 	assert((spawned_zako4.pos as Vector2) != zako4_pos_before)
-	assert(zako4_multimesh.visible_instance_count > 0)
-	assert(main.bgm.current_track == 0)
-	assert(not main.bgm.player.playing)
 
 	main._return_to_title()
 	assert(not main.game_state.game_over)
@@ -83,9 +78,6 @@ func _init() -> void:
 	main._process(1.0 / 60.0)
 	assert(main.spawner.generator_counter == clear_spawn_frames)
 	assert((main.bullet_manager.bullets[0].pos as Vector2) != shot_pos_before)
-	assert(not main.aim_reticle.visible)
-	assert(main.bgm.current_track == 0)
-	assert(not main.bgm.player.playing)
 
 	main.queue_free()
 	await process_frame

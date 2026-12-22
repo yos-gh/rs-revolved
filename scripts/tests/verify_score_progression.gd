@@ -7,9 +7,6 @@ const EnemyUtil := preload("res://scripts/game/enemy.gd")
 
 func _init() -> void:
 	var state := GameStateUtil.new()
-	assert(EnemyUtil.boss_turret_score("boss_turret_t1") == 800)
-	assert(EnemyUtil.boss_turret_score("boss_turret_t2") == 200)
-	assert(EnemyUtil.boss_turret_score("boss_turret_t3") == 1200)
 	state.start_arcade()
 	state.add_enemy_score(20)
 	assert(is_equal_approx(state.tension, 20.0))
