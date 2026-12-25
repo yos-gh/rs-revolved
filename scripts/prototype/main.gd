@@ -3021,6 +3021,8 @@ func _end_boss_mode() -> void:
 		spawner.reset()
 		_clear_enemies()
 		_clear_hostile_bullets()
+		# Life timers stop here: end the blinking, or it can freeze on a hidden frame.
+		player.invuln_timer = 0.0
 		_set_arcade_clear_visible(true)
 		return
 	game_state.end_boss_mode()

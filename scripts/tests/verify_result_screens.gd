@@ -79,8 +79,32 @@ func _init() -> void:
 	assert(main.spawner.generator_counter == clear_spawn_frames)
 	assert((main.bullet_manager.bullets[0].pos as Vector2) != shot_pos_before)
 
+	# The ship stays on screen after an all clear, even when the boss falls right after a respawn or a death.
+	for i in range(12):
+		_clear_arcade(main, func() -> void: main.player.invuln_timer = 0.1 + float(i) * 0.17)
+		_assert_ship_stays_visible(main)
+	_clear_arcade(main, func() -> void:
+		main.player.invuln_timer = 0.0
+		main._kill_player())
+	_assert_ship_stays_visible(main)
+
 	main.queue_free()
 	await process_frame
 	await process_frame
 	print("result screen verification passed")
 	quit()
+
+
+func _clear_arcade(main: Node, before_clear: Callable) -> void:
+	main._start_arcade()
+	main.game_state.active_arcade_boss_rank = 15
+	main.game_state.boss_mode = true
+	before_clear.call()
+	main._end_boss_mode()
+	assert(main.game_state.arcade_cleared)
+
+
+func _assert_ship_stays_visible(main: Node) -> void:
+	for frame in range(30):
+		main._process(1.0 / 60.0)
+		assert(main.player.visible)
