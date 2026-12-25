@@ -23,6 +23,7 @@ const META_LEAN_VIEWS := "lean_views"
 const LEAN_DIRECTIONS := 24
 
 static var _shared_material: ShaderMaterial
+static var _unit_box: Array
 
 
 # Merges the pieces under `root` in place. Nodes in `moving` keep their identity (scripts animate
@@ -167,7 +168,7 @@ static func merged_mesh(pieces: Array) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var indices := PackedInt32Array()
 	for piece in pieces:
-		var arrays: Array = (piece.mesh as Mesh).surface_get_arrays(0)
+		var arrays := _surfaces(piece.mesh)[0]
 		var offset := vertices.size()
 		vertices.append_array((piece.transform as Transform3D) * (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array))
 		for index in (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array):
@@ -257,7 +258,7 @@ static func _piece(mesh: MeshInstance3D, transform: Transform3D, no_afterimage: 
 	if mesh.has_meta("hit_alpha_gain"):
 		hit_alpha = minf(0.72, color.a + float(mesh.get_meta("hit_alpha_gain")))
 	return {
-		"mesh": mesh.mesh,
+		"surfaces": _surfaces(mesh.mesh),
 		"transform": transform,
 		"bounds": _bounds(mesh.mesh, transform),
 		"color": color,
@@ -299,11 +300,9 @@ static func _mesh_from_pieces(pieces: Array) -> ArrayMesh:
 	var traits := PackedFloat32Array()
 	var indices := PackedInt32Array()
 	for piece in pieces:
-		var source: Mesh = piece.mesh
 		var transform: Transform3D = piece.transform
 		var color: Color = piece.color
-		for surface in range(source.get_surface_count()):
-			var arrays := source.surface_get_arrays(surface)
+		for arrays: Array in piece.surfaces:
 			var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var offset := vertices.size()
 			vertices.append_array(transform * points)
@@ -321,6 +320,22 @@ static func _mesh_from_pieces(pieces: Array) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, baked, [], {}, VERTEX_FORMAT)
 	return mesh
+
+
+# The arrays of every surface. The engine reads them back from the GPU, which is slow in browsers, so
+# each piece is read once and boxes, by far the most common, are scaled from a single one.
+static func _surfaces(mesh: Mesh) -> Array[Array]:
+	var box := mesh as BoxMesh
+	if box != null:
+		if _unit_box.is_empty():
+			_unit_box = BoxMesh.new().get_mesh_arrays()
+		var arrays := _unit_box.duplicate()
+		arrays[Mesh.ARRAY_VERTEX] = Transform3D(Basis.from_scale(box.size), Vector3.ZERO) * (_unit_box[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		return [arrays]
+	var surfaces: Array[Array] = []
+	for surface in range(mesh.get_surface_count()):
+		surfaces.append(mesh.surface_get_arrays(surface))
+	return surfaces
 
 
 # Drops the merged pieces and the grouping nodes they leave empty.

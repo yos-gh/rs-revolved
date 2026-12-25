@@ -4064,8 +4064,9 @@ func _spawn_hit_effect(pos: Vector2, color: Color, impact_direction := Vector2.R
 	flash.name = "HitEffect"
 	flash.set_meta("travel_scale", travel_scale)
 	var spark_color := color.lerp(Color(1.0, 0.86, 0.22), yellow_mix)
-	var tail_mat := _transparent_material(Color(spark_color.r, spark_color.g, spark_color.b, 0.32), 0.48)
-	tail_mat.emission_enabled = false
+	# No glow, but emission stays enabled: turning it off needs a shader of its own, which would freeze
+	# the game on the first hit.
+	var tail_mat := _transparent_material(Color(spark_color.r, spark_color.g, spark_color.b, 0.32), 0.0)
 	var tip_color := spark_color.lerp(Color(1.0, 0.92, 0.42), 0.35).lightened(0.16)
 	var tip_mat := _transparent_material(Color(tip_color, 0.86), 2.42)
 	flash.position = _to_world(pos, 0.42)
